@@ -46,7 +46,17 @@ android {
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
-    debug { signingConfig = signingConfigs.getByName("debugConfig") }
+    // A debug build normally carries the throwaway debug key. Building with
+    // -PwithReleaseSigning makes it use the release upload key instead. That is
+    // what a data migration off a differently-signed installation needs: the app
+    // must be debuggable so `adb run-as` can write into its private storage, yet
+    // it must also carry the release key's identity so the normal release APK
+    // installs over it as an ordinary upgrade afterwards.
+    debug {
+      signingConfig = signingConfigs.getByName(
+        if (project.hasProperty("withReleaseSigning")) "release" else "debugConfig"
+      )
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
