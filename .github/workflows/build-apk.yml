@@ -111,7 +111,11 @@ jobs:
           APK="$(ls app/build/outputs/apk/release/*.apk | head -1)"
           APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
           "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/certs.txt
-          ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' /tmp/certs.txt | tr 'A-F' 'a-f')"
+          # apksigner's wording differs between build-tools releases
+          # ("Signer #1 certificate ..." vs "V2 Signer: certificate ..."), so do
+          # not match on the prefix. Take the first SHA-256 digest on a line that
+          # mentions one: the certificate's, printed before the public key's.
+          ACTUAL="$(grep -i 'sha-256 digest' /tmp/certs.txt | head -1 | grep -oE '[0-9a-fA-F]{64}' | tr 'A-F' 'a-f')"
           echo "signing certificate: $ACTUAL"
           if [ "$ACTUAL" != "$EXPECTED" ]; then
             echo "::error title=Wrong signing key::expected $EXPECTED but the APK is signed with $ACTUAL"
