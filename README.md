@@ -25,7 +25,7 @@ APK 必须由 Gradle 编译产生。本文档说明两条已经搭好的路子�
 | 最低系统 | Android 7.0（minSdk 24） |
 | 目标系统 | Android 16（targetSdk 36） |
 | APK 体积 | 约 15.2 MB |
-| 签名证书 | `CN=Fragments, OU=Personal, O=Fragments, C=CN`（RSA 4096） |
+| 签名证书 | `CN=Android Debug, O=Android, C=US`（SHA-256 `DF:88:BA:E9:…:95:2A`） |
 
 工具链全部装在仓库**外面**，这样机器相关的东西不会被提交进 git：
 
@@ -40,7 +40,13 @@ D:\AndroidToolchain\
 ├── git\                   PortableGit 2.56.0
 ├── gh\                    GitHub CLI 2.102.0
 ├── templates\             重新导出后用来恢复工程文件的模板
-├── keys\                  ★ 全部密钥，务必保留
+├── keys\                  ★ 全部密钥，务必保留（见第五节）
+│   ├── aistudio-release.jks       当前使用的签名密钥（别名 upload）
+│   ├── keystore-credentials.txt   它的密码 + 密钥库路径
+│   ├── keystore-base64.txt        供 GitHub Secrets 用的 base64 副本
+│   ├── aistudio-key.pem / -cert.pem   同一身份的私钥与证书原件
+│   ├── id_ed25519_fragments(.pub) 推送代码到 GitHub 用的 SSH 密钥
+│   └── my-upload-key.jks          早期生成、现已弃用的密钥（见第五节）
 └── prepare-repo.ps1       从 AI Studio 重新导出后的修复脚本
 ```
 
@@ -138,10 +144,13 @@ D:\AndroidToolchain\git\cmd\git.exe push
 
 | 文件 | 内容 |
 | --- | --- |
-| `D:\AndroidToolchain\keys\my-upload-key.jks` | release 签名密钥（别名 `upload`） |
-| `D:\AndroidToolchain\keys\keystore-credentials.txt` | 该密钥的密码（唯一一份） |
+| `D:\AndroidToolchain\keys\aistudio-release.jks` | **当前使用**的签名密钥（别名 `upload`，PKCS12） |
+| `D:\AndroidToolchain\keys\keystore-credentials.txt` | 它的密码，以及密钥库路径（唯一一份） |
+| `D:\AndroidToolchain\keys\aistudio-key.pem` | 同一身份的私钥原件（PEM，PKCS#8） |
+| `D:\AndroidToolchain\keys\aistudio-cert.pem` | 同一身份的证书原件（从安装包中提取） |
+| `D:\AndroidToolchain\keys\my-upload-key.jks` | **已弃用**，见下方说明 |
 
-**请把 `keys` 这个文件夹另外备份一份**（比如加密压缩后存网盘）。
+**请把整个 `keys` 文件夹另外备份一份**（比如加密压缩后存网盘）。
 
 为什么重要：Android 只允许**同签名的同包名应用**互相覆盖升级。
 
@@ -150,6 +159,25 @@ D:\AndroidToolchain\git\cmd\git.exe push
 
 安全说明：密钥文件放在仓库外，并且 `.gitignore` 里也排除了 `*.jks` / `*.keystore` / `debug.keystore`，
 所以它不会、也不应该被提交到 GitHub。GitHub 那边只保存密码学意义上够用的 base64 副本，放在加密的 Secrets 里。
+
+### 为什么用的是 AI Studio 的调试证书
+
+手机上的 Fragments 最初是**在 Google AI Studio 里直接安装**的，它自带一个调试证书
+（`CN=Android Debug, O=Android, C=US`，SHA-256 `DF:88:BA:E9:…:95:2A`）。
+
+而这把证书对应的私钥**不在这个工程里**——它只在 AI Studio 的构建服务器上。当初我另生成了一把
+`my-upload-key.jks`，结果签出来的 APK 与手机上的 App **身份不同**，Android 拒绝覆盖安装，
+报「已安装了签名冲突的应用」。
+
+后来从 AI Studio 取得了那把调试密钥的私钥与证书，重建成了 `aistudio-release.jks`，
+用它签名后就能**直接覆盖升级、数据一条不丢**。所以：
+
+* `aistudio-release.jks` 是**唯一**应该用来出包的密钥，本地和 CI 都用它。
+* `my-upload-key.jks` 是那段弯路的产物，**不要再使用**（它的签名装不上你的手机）。
+  留着只是为了万一需要追溯，确认无用了可以删。
+
+如果哪天 AI Studio 又给你一份密钥材料，照着 `keys\aistudio-key.pem` + `aistudio-cert.pem`
+用 openssl 重新组装即可（步骤见第九节）。
 
 ---
 
@@ -221,7 +249,50 @@ fatal error，直接让 `assembleRelease` 失败。
 
 ---
 
-## 九、手工命令备忘
+## 九、如何备份手机上的数据
+
+数据在 `/data/data/com.aistudio.fragments.kvpt/databases/`，其中 **`fragments_database-wal` 里可能存着尚未写回主库的最新内容**——
+实测中它比主库文件还大，只拷 `fragments_database` 会丢掉最近的改动。**三个文件必须一起拿。**
+
+现在的正式版是 release 构建（`debuggable=false`），`adb run-as` 读不到它的私有目录。
+为此工程里留了一个开关：编一个**可调试、但用同一把 release 密钥签名**的版本——它不引入新身份，
+装上去之后 `run-as` 又能用了，而且之后还能被正式版直接覆盖升级。
+
+```powershell
+cd D:\Create\Fragments\Fragment-2026.10.4
+# 依次设好 JAVA_HOME / ANDROID_HOME / PATH，以及 KEYSTORE_PATH、STORE_PASSWORD、KEY_PASSWORD，
+# 然后：
+.\gradlew.bat assembleDebug -PwithReleaseSigning
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+
+# 关闭 App 避免写入竞争，再把三个文件一起抽出来（Start-Process 的重定向是二进制安全的）
+$pkg='com.aistudio.fragments.kvpt'
+adb shell am force-stop $pkg
+foreach ($n in @('fragments_database','fragments_database-wal','fragments_database-shm')) {
+  Start-Process adb -ArgumentList @('exec-out','run-as',$pkg,'cat',"databases/$n") `
+    -RedirectStandardOutput "D:\Fragments-backup\$n" -NoNewWindow -Wait
+}
+
+# 用 Python 自带的 sqlite3 校验（会自动重放 WAL）
+python -c "import sqlite3;c=sqlite3.connect(r'D:\Fragments-backup\fragments_database');print(c.execute('PRAGMA integrity_check').fetchone(), c.execute('select count(*) from notes').fetchone(), c.execute('select count(*) from tasks').fetchone())"
+
+# 备份完再把正式版装回去
+.\gradlew.bat assembleRelease
+adb install -r app\build\outputs\apk\release\app-release.apk
+```
+
+也可以导出成一个自包含的单文件（把 WAL 合并进去）：
+
+```python
+import sqlite3
+con = sqlite3.connect(r'D:\Fragments-backup\fragments_database')
+con.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+con.execute("VACUUM INTO 'D:\\Fragments-backup\\fragments_database_CLEAN.db'")
+```
+
+---
+
+## 十、手工命令备忘
 
 ```powershell
 # 本机编译
@@ -231,6 +302,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1
 # 检查 APK 签名
 D:\AndroidToolchain\sdk\build-tools\36.1.0\apksigner.bat verify --verbose --print-certs `
   app\build\outputs\apk\release\app-release.apk
+
+# 从安装包里提取签名证书（APK 只用了 v2 签名时，keytool 读不了，需要解析签名块）
+#   脚本：D:\AndroidToolchain\extract-cert.py
+
+# 由私钥 + 证书重新组装密钥库
+$ssl = 'D:\AndroidToolchain\git\usr\bin\openssl.exe'
+$keys = 'D:\AndroidToolchain\keys'
+& $ssl x509 -inform DER -in "$keys\aistudio-cert.der" -out "$keys\aistudio-cert.pem"
+& $ssl pkcs12 -export -inkey "$keys\aistudio-key.pem" -in "$keys\aistudio-cert.pem" `
+    -name upload -out "$keys\_tmp.p12" -passout pass:你的密码
+D:\AndroidToolchain\jdk21\bin\keytool.exe -importkeystore -noprompt `
+    -srckeystore "$keys\_tmp.p12" -srcstoretype PKCS12 -srcstorepass 你的密码 `
+    -destkeystore "$keys\aistudio-release.jks" -deststoretype PKCS12 -deststorepass 你的密码
+# 验证指纹必须是 DF:88:BA:E9:86:E3:85:E0:7A:60:F5:7D:24:67:93:A4:E9:E6:23:D6:BD:13:1F:34:31:A6:54:91:FA:63:95:2A
+D:\AndroidToolchain\jdk21\bin\keytool.exe -list -v -keystore "$keys\aistudio-release.jks" -storepass 你的密码
 
 # 查看 CI 运行
 D:\AndroidToolchain\gh\bin\gh.exe run list --repo BrT314/Fragment
