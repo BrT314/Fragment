@@ -3,9 +3,36 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!--
+        EXACT ALARM ACCESS - this is what makes reminders land on time.
+
+        * Android 12 (API 31/32): SCHEDULE_EXACT_ALARM is granted at install but the user can revoke
+          it from "Alarms & reminders", so it is still requested at runtime.
+        * Android 13+ (API 33+): SCHEDULE_EXACT_ALARM is NOT granted by default for apps targeting
+          33+. Without it AlarmManager silently degrades to an inexact alarm, which is exactly why
+          reminders used to arrive "a few minutes late, or not at all".
+          USE_EXACT_ALARM is granted automatically at install and cannot be revoked, so the app can
+          always arm exact alarms.
+
+        Google Play restricts USE_EXACT_ALARM to apps whose core purpose is alarms/timers or a
+        calendar - a task reminder app qualifies. If Play review ever objects, delete the
+        USE_EXACT_ALARM line and drop android:maxSdkVersion from SCHEDULE_EXACT_ALARM; the in-app
+        "Reminder reliability" card will then walk the user through granting it manually.
+    -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+
+    <!--
+        Lets the app offer a one-tap "don't optimise Fragments" prompt. Aggressive OEM battery
+        managers (MIUI, EMUI, ColorOS, Funtouch, One UI) delay or drop alarms for optimised apps,
+        which is the other half of the "sometimes it never reminds me" problem.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:allowBackup="true"
@@ -32,18 +59,23 @@
             android:name=".util.TaskReminderReceiver"
             android:exported="false" />
 
+        <!--
+            exported="true" is required so the system can deliver BOOT_COMPLETED / MY_PACKAGE_REPLACED.
+            Only the whitelisted actions are acted upon, and the receiver never exposes app data.
+        -->
         <receiver
-            android:name=".util.BootCompletedReceiver"
+            android:name=".util.ReminderMaintenanceReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.example.action.REMINDER_MAINTENANCE" />
             </intent-filter>
         </receiver>
     </application>

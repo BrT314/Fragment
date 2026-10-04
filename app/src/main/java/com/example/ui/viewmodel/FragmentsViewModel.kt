@@ -333,7 +333,13 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
                 if (reminderEnabled && !updatedTask.isCompleted) {
                     ReminderScheduler.scheduleReminders(context, updatedTask)
                 } else {
-                    ReminderScheduler.cancelReminders(context, updatedTask.id)
+                    // Pass the previous occurrence ids too: the persisted registry can be missing
+                    // (restored backup, ROM cleanup), and an orphaned alarm would still fire.
+                    ReminderScheduler.cancelReminders(
+                        context,
+                        updatedTask.id,
+                        currentTask.occurrences.map { it.id }
+                    )
                 }
             }
             closeTaskEditor()
@@ -377,7 +383,8 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             ReminderScheduler.cancelReminders(
                 getApplication<Application>().applicationContext,
-                task.id
+                task.id,
+                task.occurrences.map { it.id }
             )
             repository.deleteTask(task)
             if (_taskEditorState.value.task?.id == task.id) {
@@ -391,7 +398,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
             val context = getApplication<Application>().applicationContext
             if (!task.isCompleted) {
                 // Marking task completed -> cancel all future scheduled reminders
-                ReminderScheduler.cancelReminders(context, task.id)
+                ReminderScheduler.cancelReminders(context, task.id, task.occurrences.map { it.id })
             } else if (task.reminderEnabled) {
                 // Reopening task -> reschedule active reminders if alarm enabled
                 ReminderScheduler.scheduleReminders(context, task.copy(isCompleted = false))

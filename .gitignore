@@ -15,4 +15,14 @@
 .cxx
 local.properties
 .env
+
+# Signing material — never commit these.
+# The release keystore is supplied at build time through KEYSTORE_PATH,
+# or by GitHub Secrets (KEYSTORE_BASE64) when building in CI.
 debug.keystore
+*.jks
+*.keystore
+keystore-credentials.txt
+
+# APKs copied out by build-apk.ps1
+/dist

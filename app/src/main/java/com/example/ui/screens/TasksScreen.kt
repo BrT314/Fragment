@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Task
+import com.example.ui.components.ReminderHealthBanner
+import com.example.ui.components.ReminderHealthDialog
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.CardWhite
@@ -61,6 +63,7 @@ import com.example.ui.theme.CompletedBg
 import com.example.ui.theme.CompletedMuted
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.WarmBackground
+import com.example.util.ReminderHealth
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -70,12 +73,15 @@ fun TasksScreen(
     onTaskClick: (Task) -> Unit,
     onToggleComplete: (Task) -> Unit,
     onReorderTasks: (List<Task>) -> Unit = {},
+    reminderHealth: ReminderHealth? = null,
+    nextReminderAt: Long? = null,
     modifier: Modifier = Modifier
 ) {
     val pendingTasks = remember(tasks) { tasks.filter { !it.isCompleted } }
     val completedTasks = remember(tasks) { tasks.filter { it.isCompleted } }
     var localPendingTasks by remember { mutableStateOf(pendingTasks) }
     var isCompletedSectionExpanded by remember { mutableStateOf(true) }
+    var showReminderHealthDialog by remember { mutableStateOf(false) }
 
     val lazyListState = rememberLazyListState()
 
@@ -133,6 +139,18 @@ fun TasksScreen(
                         fontSize = 14.sp,
                         color = CharcoalSecondary,
                         fontWeight = FontWeight.Normal
+                    )
+                }
+            }
+
+            // Reminder reliability warning (only rendered when the caller supplies diagnostics)
+            val health = reminderHealth
+            if (health != null && health.needsAttention) {
+                item(key = "tasks_reminder_health") {
+                    ReminderHealthBanner(
+                        health = health,
+                        nextReminderAt = nextReminderAt,
+                        onReviewClick = { showReminderHealthDialog = true }
                     )
                 }
             }
@@ -287,6 +305,14 @@ fun TasksScreen(
                     }
                 }
             }
+        }
+
+        if (showReminderHealthDialog && reminderHealth != null) {
+            ReminderHealthDialog(
+                health = reminderHealth,
+                nextReminderAt = nextReminderAt,
+                onDismiss = { showReminderHealthDialog = false }
+            )
         }
     }
 }

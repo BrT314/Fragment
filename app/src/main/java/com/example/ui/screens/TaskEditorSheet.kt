@@ -1,11 +1,8 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -49,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,10 +60,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import com.example.data.ReminderOccurrence
 import com.example.data.Task
+import com.example.ui.components.ReminderHealthDialog
+import com.example.ui.components.ReminderReliabilityNotice
 import com.example.ui.components.TaskCustomRepeatSheet
 import com.example.ui.components.TaskReminderTimePickerSheet
 import com.example.ui.theme.AmberAccent
@@ -77,7 +79,7 @@ import com.example.ui.theme.CharcoalTertiary
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.WarmBackground
 import com.example.util.DateUtils
-import com.example.util.ReminderScheduler
+import com.example.util.ReminderDiagnostics
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,15 +112,28 @@ fun TaskEditorSheet(
     var showInfoDialog by remember { mutableStateOf(false) }
     var showTimeChooser by remember { mutableStateOf(false) }
     var showCustomRepeatSheet by remember { mutableStateOf(false) }
-    var showExactAlarmDialog by remember { mutableStateOf(false) }
-    var showNotificationsDisabledDialog by remember { mutableStateOf(false) }
+    var showReminderHealthDialog by remember { mutableStateOf(false) }
+
+    // Live reminder-diagnostics state: re-read whenever the user comes back from a system screen.
+    var reminderHealth by remember(context) { mutableStateOf(ReminderDiagnostics.snapshot(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                reminderHealth = ReminderDiagnostics.snapshot(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Notification permission launcher for Android 13+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
+        reminderHealth = ReminderDiagnostics.snapshot(context)
         if (!isGranted) {
-            // Permission denied by user
+            // Permission denied: the reliability notice below keeps explaining the consequence.
         }
     }
 
@@ -473,11 +488,11 @@ fun TaskEditorSheet(
                                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                         }
                                     }
-                                    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-                                        showNotificationsDisabledDialog = true
-                                    }
-                                    if (!ReminderScheduler.canScheduleExactAlarms(context)) {
-                                        showExactAlarmDialog = true
+                                    // Exact alarms are the silent failure mode: without them Android
+                                    // batches the alarm and it drifts by minutes. Surface it at once.
+                                    reminderHealth = ReminderDiagnostics.snapshot(context)
+                                    if (!reminderHealth.exactAlarmsAllowed) {
+                                        showReminderHealthDialog = true
                                     }
                                 }
                             },
@@ -489,6 +504,14 @@ fun TaskEditorSheet(
                                 uncheckedBorderColor = Color.Transparent
                             ),
                             modifier = Modifier.testTag("task_alarm_switch")
+                        )
+                    }
+
+                    if (alarmEnabled) {
+                        ReminderReliabilityNotice(
+                            health = reminderHealth,
+                            hasScheduledTime = hasFutureReminder(dueTimestamp, customOccurrences),
+                            onReviewClick = { showReminderHealthDialog = true }
                         )
                     }
                 }
@@ -577,116 +600,13 @@ fun TaskEditorSheet(
     )
 
     // ==========================================
-    // Exact Alarm Permission Guidance Dialog
+    // Reminder reliability guidance (notifications / exact alarms / battery)
     // ==========================================
-    if (showExactAlarmDialog) {
-        AlertDialog(
-            onDismissRequest = { showExactAlarmDialog = false },
-            title = {
-                Text(
-                    text = "Exact Alarms Permission",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CharcoalPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = "To ensure your reminder notifications fire at the exact scheduled date and time, please grant Alarms & Reminders permission for Fragments in Android system settings.",
-                    fontSize = 14.sp,
-                    color = CharcoalSecondary,
-                    lineHeight = 20.sp
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showExactAlarmDialog = false
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            try {
-                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                }
-                                context.startActivity(intent)
-                            } catch (_: Exception) { }
-                        }
-                    }
-                ) {
-                    Text(
-                        text = "Open Settings",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AmberAccent
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showExactAlarmDialog = false }) {
-                    Text(
-                        text = "Dismiss",
-                        fontSize = 14.sp,
-                        color = CharcoalTertiary
-                    )
-                }
-            },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = CardWhite
-        )
-    }
-
-    // ==========================================
-    // App Notifications Disabled Guidance Dialog
-    // ==========================================
-    if (showNotificationsDisabledDialog) {
-        AlertDialog(
-            onDismissRequest = { showNotificationsDisabledDialog = false },
-            title = {
-                Text(
-                    text = "Notifications Disabled",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CharcoalPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = "Notifications are currently disabled for Fragments in Android system settings. Please enable them to receive audible reminder alerts.",
-                    fontSize = 14.sp,
-                    color = CharcoalSecondary,
-                    lineHeight = 20.sp
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showNotificationsDisabledDialog = false
-                        try {
-                            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            }
-                            context.startActivity(intent)
-                        } catch (_: Exception) { }
-                    }
-                ) {
-                    Text(
-                        text = "Open Settings",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AmberAccent
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNotificationsDisabledDialog = false }) {
-                    Text(
-                        text = "Dismiss",
-                        fontSize = 14.sp,
-                        color = CharcoalTertiary
-                    )
-                }
-            },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = CardWhite
+    if (showReminderHealthDialog) {
+        ReminderHealthDialog(
+            health = reminderHealth,
+            nextReminderAt = estimateNextReminderAt(dueTimestamp, customOccurrences),
+            onDismiss = { showReminderHealthDialog = false }
         )
     }
 }
@@ -783,4 +703,33 @@ private fun TaskMetadataDialog(
             }
         }
     )
+}
+
+/**
+ * Best-effort "next reminder" shown in the reliability dialog: the earliest future timestamp among
+ * the due date and the custom repeat occurrences currently being edited.
+ */
+private fun estimateNextReminderAt(
+    dueTimestamp: Long?,
+    occurrences: List<ReminderOccurrence>
+): Long? {
+    val now = System.currentTimeMillis()
+    val candidates = mutableListOf<Long>()
+    dueTimestamp?.let { candidates.add(it) }
+    occurrences.forEach { candidates.add(it.timestamp) }
+    return candidates.filter { it > now }.minOrNull()
+}
+
+/**
+ * Whether saving right now would actually arm an alarm. Times in the past are skipped by
+ * [com.example.util.ReminderScheduler], so a due date that has already elapsed is just as silent as
+ * no due date at all - the editor must warn about both.
+ */
+private fun hasFutureReminder(
+    dueTimestamp: Long?,
+    occurrences: List<ReminderOccurrence>
+): Boolean {
+    val now = System.currentTimeMillis()
+    if (dueTimestamp != null && dueTimestamp > now) return true
+    return occurrences.any { it.timestamp > now }
 }

@@ -1,0 +1,17 @@
+# Keep the shell wrapper LF-only even when checked out on Windows; a CRLF
+# gradlew makes the Linux CI job fail with "bad interpreter".
+gradlew text eol=lf
+*.sh    text eol=lf
+
+# Windows launchers must stay CRLF.
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+
+# Never let git touch these.
+*.jar   binary
+*.jks   binary
+*.keystore binary
+*.png   binary
+*.webp  binary
+*.jpg   binary
+*.jpeg  binary
