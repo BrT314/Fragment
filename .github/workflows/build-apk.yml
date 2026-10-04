@@ -37,23 +37,34 @@ jobs:
       # installed with sdkmanager directly. The android-actions/setup-android
       # action is deliberately not used: it runs `sdkmanager tools`, and the
       # "tools" package no longer exists in the SDK repository, so that action
-      # fails before the build starts.
+      # fails before the build ever starts.
       - name: Install SDK platform and build tools
         run: |
           set -euo pipefail
-          SDKMANAGER="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)"
-          fi
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "Using sdkmanager: $SDKMANAGER"
+          echo "sdkmanager before: $("$SDKMANAGER" --version 2>&1 | tail -1)"
 
+          # A sdkmanager older than a package's min-tools-rev silently hides that
+          # package, which is why the runner's copy answered
+          # "Failed to find package 'platforms/android-36.1'". Refresh the command
+          # line tools first, then install with the refreshed copy.
+          if ! "$SDKMANAGER" --install "cmdline-tools;latest" > /tmp/clt.log 2>&1; then
+            echo "::error title=cmdline-tools refresh failed::see log below"
+            tail -30 /tmp/clt.log
+            exit 1
+          fi
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "sdkmanager after: $("$SDKMANAGER" --version 2>&1 | tail -1)"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          # "/" is the sdk-style path separator and is accepted by every
-          # sdkmanager generation, unlike the older ";" form.
-          "$SDKMANAGER" --install "platform-tools" "platforms/android-36.1" "build-tools/36.1.0"
+
+          # "/" is the sdk-style separator that every sdkmanager generation
+          # accepts. The current command line tools split the older
+          # "platforms;android-36.1" form into two bogus package names.
+          "$SDKMANAGER" --install "platform-tools" "platforms/android-36.1" "build-tools/36.1.0" 2>&1 | tail -20
 
           echo "--- verifying installed packages ---"
+          ls -d "$ANDROID_HOME"/platforms/* "$ANDROID_HOME"/build-tools/*
           test -f "$ANDROID_HOME/platforms/android-36.1/android.jar"
           test -x "$ANDROID_HOME/build-tools/36.1.0/aapt2"
           echo "SDK_OK"
