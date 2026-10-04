@@ -98,6 +98,27 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon assembleRelease
 
+      # Guards against shipping an APK that a phone with the app already
+      # installed would refuse to upgrade. Signing with an unexpected key is
+      # exactly the failure this repository hit once: identical package name,
+      # different certificate, "app with a conflicting signature is already
+      # installed" on the device. Fail loudly here instead.
+      - name: Verify the signing certificate
+        env:
+          EXPECTED: df88bae986e385e07a60f57d246793a4e9e623d6bd131f3431a65491fa63952a
+        run: |
+          set -euo pipefail
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -1)"
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/certs.txt
+          ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' /tmp/certs.txt | tr 'A-F' 'a-f')"
+          echo "signing certificate: $ACTUAL"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error title=Wrong signing key::expected $EXPECTED but the APK is signed with $ACTUAL"
+            exit 1
+          fi
+          echo "SIGNING_OK"
+
       - name: Collect the APK
         id: apk
         run: |
@@ -109,7 +130,9 @@ jobs:
             echo "::error title=No APK produced::assembleRelease finished without writing an APK."
             exit 1
           fi
-          NAME="Fragments-${GITHUB_REF_NAME//\//-}-${GITHUB_RUN_NUMBER}.apk"
+          # Stable name for a branch so the rolling release keeps exactly one
+          # APK instead of accumulating one per run; the tag name for releases.
+          NAME="Fragments-${GITHUB_REF_NAME//\//-}.apk"
           cp "${files[0]}" "out/$NAME"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           ls -lh out
@@ -132,6 +155,7 @@ jobs:
 
             Download `${{ steps.apk.outputs.name }}` below and open it on the phone.
           files: out/*.apk
+          overwrite_files: true
           make_latest: true
 
       - name: Publish a versioned release for tags
