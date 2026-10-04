@@ -41,27 +41,35 @@ jobs:
       - name: Install SDK platform and build tools
         run: |
           set -euo pipefail
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "sdkmanager before: $("$SDKMANAGER" --version 2>&1 | tail -1)"
 
-          # A sdkmanager older than a package's min-tools-rev silently hides that
-          # package, which is why the runner's copy answered
-          # "Failed to find package 'platforms/android-36.1'". Refresh the command
-          # line tools first, then install with the refreshed copy.
-          if ! "$SDKMANAGER" --install "cmdline-tools;latest" > /tmp/clt.log 2>&1; then
-            echo "::error title=cmdline-tools refresh failed::see log below"
-            tail -30 /tmp/clt.log
-            exit 1
+          if [ -f "$ANDROID_HOME/platforms/android-36.1/android.jar" ] &&
+             [ -x "$ANDROID_HOME/build-tools/36.1.0/aapt2" ]; then
+            echo "runner image already provides everything this project needs"
+          else
+            # The sdkmanager in the runner image is older than this project's SDK
+            # packages and hides them, answering
+            # "Failed to find package 'platforms/android-36.1'" even though the
+            # package sits in the stable channel. Refreshing it in place does not
+            # fix that either: the new copy lands in cmdline-tools/latest-2
+            # because latest/ already exists, so the original path keeps pointing
+            # at the stale build. Download a known-good release instead.
+            #
+            # Bump this build number deliberately: it is the exact command line
+            # tools revision this project was verified against.
+            CLT_URL="https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip"
+            curl -fsSL -o "$RUNNER_TEMP/cmdline-tools.zip" "$CLT_URL"
+            unzip -q -o "$RUNNER_TEMP/cmdline-tools.zip" -d "$RUNNER_TEMP/clt"
+            SDKMANAGER="$RUNNER_TEMP/clt/cmdline-tools/bin/sdkmanager"
+            test -x "$SDKMANAGER"
+
+            yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > /dev/null 2>&1 || true
+
+            # "/" is the sdk-style separator this generation accepts. It splits
+            # the older "platforms;android-36.1" form into two bogus names.
+            "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \
+              "platform-tools" "platforms/android-36.1" "build-tools/36.1.0" 2>&1 | tail -20
           fi
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          echo "sdkmanager after: $("$SDKMANAGER" --version 2>&1 | tail -1)"
-          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-
-          # "/" is the sdk-style separator that every sdkmanager generation
-          # accepts. The current command line tools split the older
-          # "platforms;android-36.1" form into two bogus package names.
-          "$SDKMANAGER" --install "platform-tools" "platforms/android-36.1" "build-tools/36.1.0" 2>&1 | tail -20
 
           echo "--- verifying installed packages ---"
           ls -d "$ANDROID_HOME"/platforms/* "$ANDROID_HOME"/build-tools/*
