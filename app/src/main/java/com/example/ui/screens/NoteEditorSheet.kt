@@ -1,0 +1,283 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.Note
+import com.example.ui.theme.AmberAccent
+import com.example.ui.theme.CharcoalPrimary
+import com.example.ui.theme.CharcoalSecondary
+import com.example.ui.theme.CharcoalTertiary
+import com.example.ui.theme.DividerColor
+import com.example.ui.theme.WarmBackground
+import com.example.util.DateUtils
+
+@Composable
+fun NoteEditorSheet(
+    isOpen: Boolean,
+    noteToEdit: Note?,
+    onDismiss: () -> Unit,
+    onSave: (title: String, content: String, isPinned: Boolean) -> Unit,
+    onDelete: (Note) -> Unit = {}
+) {
+    BackHandler(enabled = isOpen) {
+        onDismiss()
+    }
+
+    AnimatedVisibility(
+        visible = isOpen,
+        enter = fadeIn(animationSpec = tween(220)) +
+                slideInVertically(
+                    initialOffsetY = { (it * 0.05f).toInt() },
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f)
+                ) +
+                scaleIn(
+                    initialScale = 0.97f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f)
+                ),
+        exit = fadeOut(animationSpec = tween(180)) +
+               slideOutVertically(
+                   targetOffsetY = { (it * 0.04f).toInt() },
+                   animationSpec = tween(180)
+               ) +
+               scaleOut(
+                   targetScale = 0.97f,
+                   animationSpec = tween(180)
+               )
+    ) {
+        var title by remember(noteToEdit) {
+            mutableStateOf(if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: "")
+        }
+        var content by remember(noteToEdit) { mutableStateOf(noteToEdit?.content ?: "") }
+        var isPinned by remember(noteToEdit) { mutableStateOf(noteToEdit?.isPinned ?: false) }
+
+        LaunchedEffect(noteToEdit) {
+            title = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
+            content = noteToEdit?.content ?: ""
+            isPinned = noteToEdit?.isPinned ?: false
+        }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+            color = WarmBackground
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp)
+            ) {
+                // Top App Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("note_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = CharcoalPrimary
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Trash can delete icon (Requirement 1)
+                        if (noteToEdit != null) {
+                            IconButton(
+                                onClick = { onDelete(noteToEdit) },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("note_delete_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Delete note",
+                                    tint = CharcoalSecondary
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+
+                        // Pin icon
+                        IconButton(
+                            onClick = { isPinned = !isPinned },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("note_pin_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                contentDescription = if (isPinned) "Unpin note" else "Pin note",
+                                tint = if (isPinned) AmberAccent else CharcoalSecondary
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        // Save button
+                        Button(
+                            onClick = { onSave(title, content, isPinned) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AmberAccent,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.testTag("note_save_button")
+                        ) {
+                            Text(
+                                text = "Save",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+
+                // Date & Metadata info
+                val dateText = if (noteToEdit != null) {
+                    DateUtils.formatNoteDate(noteToEdit.updatedAt)
+                } else {
+                    "New thought"
+                }
+
+                Text(
+                    text = dateText,
+                    fontSize = 12.sp,
+                    color = CharcoalTertiary,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // Title input
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    placeholder = {
+                        Text(
+                            text = "Title",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CharcoalTertiary
+                        )
+                    },
+                    textStyle = TextStyle(
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CharcoalPrimary
+                    ),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    ),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("note_title_input")
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                    thickness = 0.8.dp,
+                    color = DividerColor.copy(alpha = 0.5f)
+                )
+
+                // Content input (fills remaining vertical space)
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    placeholder = {
+                        Text(
+                            text = "Write your thought...",
+                            fontSize = 16.sp,
+                            lineHeight = 26.sp,
+                            color = CharcoalTertiary
+                        )
+                    },
+                    textStyle = TextStyle(
+                        fontSize = 16.sp,
+                        lineHeight = 26.sp,
+                        color = CharcoalPrimary
+                    ),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .testTag("note_content_input")
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+    }
+}

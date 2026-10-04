@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Fragments</string>
+    <string name="time_picker_cancel">Cancel</string>
+    <string name="time_picker_title">Set Reminder</string>
+    <string name="time_picker_save">Save</string>
+    <string name="time_picker_reminder_time">Reminder Time</string>
+    <string name="time_picker_repeat">Repeat</string>
+    <string name="time_picker_alarm">Alarm notification</string>
+</resources>

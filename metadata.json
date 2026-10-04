@@ -1,0 +1,6 @@
+{
+  "name": "Fragments",
+  "description": "A minimal personal app for capturing thoughts and managing simple tasks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

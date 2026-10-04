@@ -1,0 +1,402 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AppDatabase
+import com.example.data.FragmentsRepository
+import com.example.data.Note
+import com.example.data.ReminderOccurrence
+import com.example.data.Task
+import com.example.util.DateUtils
+import com.example.util.ReminderScheduler
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class ScreenTab {
+    NOTES,
+    TASKS
+}
+
+data class NoteEditorState(
+    val isOpen: Boolean = false,
+    val note: Note? = null
+)
+
+data class TaskEditorState(
+    val isOpen: Boolean = false,
+    val task: Task? = null
+)
+
+class FragmentsViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository: FragmentsRepository
+
+    val notes: StateFlow<List<Note>>
+    val tasks: StateFlow<List<Task>>
+
+    private val _currentTab = MutableStateFlow(ScreenTab.NOTES)
+    val currentTab: StateFlow<ScreenTab> = _currentTab.asStateFlow()
+
+    private val _noteEditorState = MutableStateFlow(NoteEditorState())
+    val noteEditorState: StateFlow<NoteEditorState> = _noteEditorState.asStateFlow()
+
+    private val _taskEditorState = MutableStateFlow(TaskEditorState())
+    val taskEditorState: StateFlow<TaskEditorState> = _taskEditorState.asStateFlow()
+
+    init {
+        val db = AppDatabase.getDatabase(application)
+        repository = FragmentsRepository(db.noteDao(), db.taskDao())
+
+        notes = repository.allNotes.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+        tasks = repository.allTasks.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+        seedInitialDataIfEmpty()
+    }
+
+    private fun seedInitialDataIfEmpty() {
+        viewModelScope.launch {
+            val existingNotes = repository.allNotes.first()
+            val existingTasks = repository.allTasks.first()
+
+            if (existingNotes.isEmpty() && existingTasks.isEmpty()) {
+                val now = System.currentTimeMillis()
+                // Seed introductory note and tasks reflecting product philosophy
+                repository.insertNote(
+                    Note(
+                        title = "What is Fragments",
+                        content = "A quiet personal space for small fragments of thoughts, everyday ideas, and simple unfinished things.",
+                        updatedAt = now,
+                        isPinned = true,
+                        orderIndex = 0
+                    )
+                )
+                repository.insertNote(
+                    Note(
+                        title = "Quiet Workspace",
+                        content = "A digital notebook that lets you capture thoughts quickly without productivity noise.",
+                        updatedAt = now - 3600000L,
+                        isPinned = false,
+                        orderIndex = 1
+                    )
+                )
+
+                repository.insertTask(
+                    Task(
+                        title = "Capture first quick thought",
+                        isCompleted = false,
+                        dueDate = "Today",
+                        createdAt = now - 1800000L,
+                        orderIndex = 0
+                    )
+                )
+                repository.insertTask(
+                    Task(
+                        title = "Organize weekend reading",
+                        isCompleted = false,
+                        dueDate = null,
+                        createdAt = now - 3600000L,
+                        orderIndex = 1
+                    )
+                )
+                repository.insertTask(
+                    Task(
+                        title = "Create personal workspace",
+                        isCompleted = true,
+                        dueDate = "Yesterday",
+                        createdAt = now - 86400000L,
+                        completedAt = now - 7200000L,
+                        orderIndex = 2
+                    )
+                )
+            }
+        }
+    }
+
+    fun setTab(tab: ScreenTab) {
+        _currentTab.value = tab
+    }
+
+    fun onFabClicked() {
+        when (_currentTab.value) {
+            ScreenTab.NOTES -> openCreateNote()
+            ScreenTab.TASKS -> openCreateTask()
+        }
+    }
+
+    // Notes Actions
+    fun openCreateNote() {
+        _noteEditorState.value = NoteEditorState(isOpen = true, note = null)
+    }
+
+    fun openEditNote(note: Note) {
+        _noteEditorState.value = NoteEditorState(isOpen = true, note = note)
+    }
+
+    fun closeNoteEditor() {
+        _noteEditorState.value = NoteEditorState(isOpen = false, note = null)
+    }
+
+    fun saveNote(title: String, content: String, isPinned: Boolean) {
+        viewModelScope.launch {
+            val currentNote = _noteEditorState.value.note
+            val trimmedTitle = title.trim()
+            val trimmedContent = content.trim()
+
+            if (trimmedTitle.isEmpty() && trimmedContent.isEmpty()) {
+                closeNoteEditor()
+                return@launch
+            }
+
+            val finalTitle = trimmedTitle
+
+            if (currentNote == null) {
+                val allNotes = repository.getAllNotesList()
+                val pinned = allNotes.filter { it.isPinned }
+                val unpinned = allNotes.filter { !it.isPinned }
+
+                repository.insertNote(
+                    Note(
+                        title = finalTitle,
+                        content = trimmedContent,
+                        updatedAt = System.currentTimeMillis(),
+                        isPinned = isPinned,
+                        orderIndex = 0
+                    )
+                )
+
+                val updatedOthers = if (isPinned) {
+                    pinned.mapIndexed { index, n -> n.copy(orderIndex = index + 1) }
+                } else {
+                    unpinned.mapIndexed { index, n -> n.copy(orderIndex = index + 1) }
+                }
+                if (updatedOthers.isNotEmpty()) {
+                    repository.updateNotes(updatedOthers)
+                }
+            } else {
+                if (currentNote.isPinned != isPinned) {
+                    val allNotes = repository.getAllNotesList().filter { it.id != currentNote.id }
+                    val currentPinned = allNotes.filter { it.isPinned }
+                    val currentUnpinned = allNotes.filter { !it.isPinned }
+
+                    val updatedCurrent = currentNote.copy(
+                        title = finalTitle,
+                        content = trimmedContent,
+                        updatedAt = System.currentTimeMillis(),
+                        isPinned = isPinned,
+                        orderIndex = 0
+                    )
+
+                    val (newPinned, newUnpinned) = if (isPinned) {
+                        (listOf(updatedCurrent) + currentPinned) to currentUnpinned
+                    } else {
+                        currentPinned to (listOf(updatedCurrent) + currentUnpinned)
+                    }
+
+                    val allToUpdate = newPinned.mapIndexed { idx, n -> n.copy(orderIndex = idx) } +
+                            newUnpinned.mapIndexed { idx, n -> n.copy(orderIndex = idx) }
+                    repository.updateNotes(allToUpdate)
+                } else {
+                    repository.updateNote(
+                        currentNote.copy(
+                            title = finalTitle,
+                            content = trimmedContent,
+                            updatedAt = System.currentTimeMillis(),
+                            isPinned = isPinned
+                        )
+                    )
+                }
+            }
+            closeNoteEditor()
+        }
+    }
+
+    fun reorderNotes(orderedNotes: List<Note>) {
+        viewModelScope.launch {
+            repository.updateNotesOrder(orderedNotes)
+        }
+    }
+
+    fun deleteNote(note: Note) {
+        viewModelScope.launch {
+            repository.deleteNote(note)
+            if (_noteEditorState.value.note?.id == note.id) {
+                closeNoteEditor()
+            }
+        }
+    }
+
+    fun toggleNotePin(note: Note) {
+        viewModelScope.launch {
+            repository.toggleNotePin(note)
+        }
+    }
+
+    // Tasks Actions
+    fun openCreateTask() {
+        _taskEditorState.value = TaskEditorState(isOpen = true, task = null)
+    }
+
+    fun openEditTask(task: Task) {
+        _taskEditorState.value = TaskEditorState(isOpen = true, task = task)
+    }
+
+    fun openTaskById(taskId: Long) {
+        viewModelScope.launch {
+            val task = repository.allTasks.first().find { it.id == taskId }
+            if (task != null) {
+                _currentTab.value = ScreenTab.TASKS
+                _taskEditorState.value = TaskEditorState(isOpen = true, task = task)
+            }
+        }
+    }
+
+    fun closeTaskEditor() {
+        _taskEditorState.value = TaskEditorState(isOpen = false, task = null)
+    }
+
+    fun saveTask(
+        title: String,
+        dueTimestamp: Long? = null,
+        reminderEnabled: Boolean = false,
+        occurrences: List<ReminderOccurrence> = emptyList(),
+        notes: String? = null
+    ) {
+        viewModelScope.launch {
+            val currentTask = _taskEditorState.value.task
+            val trimmedTitle = title.trim()
+
+            if (trimmedTitle.isEmpty()) {
+                closeTaskEditor()
+                return@launch
+            }
+
+            val cleanedNotes = notes?.trim()?.ifEmpty { null }
+            val context = getApplication<Application>().applicationContext
+            val formattedDue = dueTimestamp?.let { DateUtils.formatDetailedDateTime(it) }
+            val sortedOccurrences = occurrences.sortedBy { it.timestamp }
+
+            if (currentTask == null) {
+                val currentTasks = repository.allTasks.first()
+                val pending = currentTasks.filter { !it.isCompleted }
+                val newTask = Task(
+                    title = trimmedTitle,
+                    dueDate = formattedDue,
+                    dueTimestamp = dueTimestamp,
+                    reminderEnabled = reminderEnabled,
+                    reminderTimestamp = dueTimestamp,
+                    occurrences = sortedOccurrences,
+                    notes = cleanedNotes,
+                    isCompleted = false,
+                    createdAt = System.currentTimeMillis(),
+                    orderIndex = 0
+                )
+                val newId = repository.insertTask(newTask)
+                val taskWithId = newTask.copy(id = newId)
+
+                if (reminderEnabled) {
+                    ReminderScheduler.scheduleReminders(context, taskWithId)
+                }
+
+                val updatedOthers = pending.mapIndexed { index, t ->
+                    t.copy(orderIndex = index + 1)
+                }
+                if (updatedOthers.isNotEmpty()) {
+                    repository.updateTasks(updatedOthers)
+                }
+            } else {
+                val updatedTask = currentTask.copy(
+                    title = trimmedTitle,
+                    dueDate = formattedDue ?: currentTask.dueDate,
+                    dueTimestamp = dueTimestamp,
+                    reminderEnabled = reminderEnabled,
+                    reminderTimestamp = dueTimestamp,
+                    occurrences = sortedOccurrences,
+                    notes = cleanedNotes
+                )
+                repository.updateTask(updatedTask)
+
+                if (reminderEnabled && !updatedTask.isCompleted) {
+                    ReminderScheduler.scheduleReminders(context, updatedTask)
+                } else {
+                    ReminderScheduler.cancelReminders(context, updatedTask.id)
+                }
+            }
+            closeTaskEditor()
+        }
+    }
+
+    // Backwards-compatibility overload
+    fun saveTask(
+        title: String,
+        dueTimestamp: Long?,
+        reminderEnabled: Boolean,
+        reminderTimestamp: Long?,
+        notes: String?
+    ) {
+        saveTask(
+            title = title,
+            dueTimestamp = dueTimestamp,
+            reminderEnabled = reminderEnabled,
+            occurrences = emptyList(),
+            notes = notes
+        )
+    }
+
+    fun saveTask(title: String, dueDate: String?) {
+        saveTask(
+            title = title,
+            dueTimestamp = null,
+            reminderEnabled = false,
+            occurrences = emptyList(),
+            notes = null
+        )
+    }
+
+    fun reorderTasks(orderedTasks: List<Task>) {
+        viewModelScope.launch {
+            repository.updateTasksOrder(orderedTasks)
+        }
+    }
+
+    fun deleteTask(task: Task) {
+        viewModelScope.launch {
+            ReminderScheduler.cancelReminders(
+                getApplication<Application>().applicationContext,
+                task.id
+            )
+            repository.deleteTask(task)
+            if (_taskEditorState.value.task?.id == task.id) {
+                closeTaskEditor()
+            }
+        }
+    }
+
+    fun toggleTaskComplete(task: Task) {
+        viewModelScope.launch {
+            val context = getApplication<Application>().applicationContext
+            if (!task.isCompleted) {
+                // Marking task completed -> cancel all future scheduled reminders
+                ReminderScheduler.cancelReminders(context, task.id)
+            } else if (task.reminderEnabled) {
+                // Reopening task -> reschedule active reminders if alarm enabled
+                ReminderScheduler.scheduleReminders(context, task.copy(isCompleted = false))
+            }
+            repository.toggleTaskComplete(task)
+        }
+    }
+}
