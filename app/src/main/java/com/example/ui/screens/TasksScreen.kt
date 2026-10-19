@@ -53,7 +53,13 @@ import androidx.compose.ui.unit.sp
 import com.example.data.Task
 import com.example.ui.components.ReminderHealthBanner
 import com.example.ui.components.ReminderHealthDialog
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material3.Surface
 import com.example.ui.theme.AmberAccent
+import com.example.ui.theme.AmberAccentDark
+import com.example.ui.theme.AmberAccentLight
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.CardWhite
 import com.example.ui.theme.CharcoalPrimary
@@ -241,14 +247,23 @@ fun TasksScreen(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    Text(
-                                        text = task.title,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = CharcoalPrimary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Text(
+                                            text = task.title,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = CharcoalPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+
+                                        TaskReminderBadge(task = task, isCompleted = false)
+                                    }
 
                                     val formattedDue = com.example.util.DateUtils.formatCardDue(task.dueTimestamp, task.dueDate)
                                     if (!formattedDue.isNullOrBlank()) {
@@ -257,7 +272,7 @@ fun TasksScreen(
                                             text = formattedDue,
                                             fontSize = 12.sp,
                                             color = AmberAccent,
-                                            fontWeight = FontWeight.Normal
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                 }
@@ -369,15 +384,24 @@ private fun CompletedTaskCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Center
             ) {
-                Text(
-                    text = task.title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = CompletedMuted,
-                    textDecoration = TextDecoration.LineThrough,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = task.title,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = CompletedMuted,
+                        textDecoration = TextDecoration.LineThrough,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
+                    TaskReminderBadge(task = task, isCompleted = true)
+                }
 
                 val formattedDue = com.example.util.DateUtils.formatCardDue(task.dueTimestamp, task.dueDate)
                 if (!formattedDue.isNullOrBlank()) {
@@ -389,6 +413,64 @@ private fun CompletedTaskCard(
                         fontWeight = FontWeight.Normal
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun TaskReminderBadge(
+    task: Task,
+    isCompleted: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val occurrencesCount = task.occurrences.size
+    val hasRepeat = occurrencesCount > 0
+    val hasSingleAlarm = task.reminderEnabled && task.dueTimestamp != null && !hasRepeat
+
+    if (!hasRepeat && !hasSingleAlarm) return
+
+    val bgColor = if (isCompleted) CompletedBg else AmberAccentLight
+    val contentColor = if (isCompleted) CompletedMuted else AmberAccentDark
+    val borderColor = if (isCompleted) DividerColor else AmberAccent.copy(alpha = 0.35f)
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = bgColor,
+        border = BorderStroke(0.8.dp, borderColor),
+        modifier = modifier.padding(start = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (hasRepeat) {
+                Icon(
+                    imageVector = Icons.Outlined.Repeat,
+                    contentDescription = "Repeats",
+                    tint = contentColor,
+                    modifier = Modifier.size(11.dp)
+                )
+                Text(
+                    text = "×$occurrencesCount",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Notifications,
+                    contentDescription = "Reminder armed",
+                    tint = contentColor,
+                    modifier = Modifier.size(11.dp)
+                )
+                Text(
+                    text = "1",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = contentColor
+                )
             }
         }
     }

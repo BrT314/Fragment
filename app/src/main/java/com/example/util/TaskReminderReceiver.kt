@@ -322,17 +322,21 @@ class TaskReminderReceiver : BroadcastReceiver() {
         val headerLine = "$typeLabel · $timeLabel"
         val fullContent = if (!notes.isNullOrBlank()) "$headerLine\n$notes" else headerLine
 
+        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
             .setContentText(headerLine)
             .setStyle(NotificationCompat.BigTextStyle().bigText(fullContent))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setShowWhen(true)
             .setWhen(triggerTime)
+            .setSound(soundUri)
+            .setVibrate(VIBRATION_PATTERN)
+            .setDefaults(NotificationCompat.DEFAULT_LIGHTS or NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
             .setContentIntent(contentIntent)
 
         // Actions let the user resolve the reminder straight from the notification.

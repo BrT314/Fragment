@@ -4,10 +4,13 @@ import kotlinx.coroutines.flow.Flow
 
 class FragmentsRepository(
     private val noteDao: NoteDao,
-    private val taskDao: TaskDao
+    private val taskDao: TaskDao,
+    private val tagDao: TagDao
 ) {
     val allNotes: Flow<List<Note>> = noteDao.getAllNotes()
     val allTasks: Flow<List<Task>> = taskDao.getAllTasks()
+    val allTags: Flow<List<Tag>> = tagDao.getAllTags()
+    val allCrossRefs: Flow<List<NoteTagCrossRef>> = tagDao.getAllCrossRefs()
 
     suspend fun getAllNotesList(): List<Note> = noteDao.getAllNotesList()
 
@@ -41,6 +44,51 @@ class FragmentsRepository(
         val updatedNotes = newPinned.mapIndexed { index, n -> n.copy(orderIndex = index) } +
                 newUnpinned.mapIndexed { index, n -> n.copy(orderIndex = index) }
         noteDao.updateNotes(updatedNotes)
+    }
+
+    // Tag Operations
+    suspend fun getAllTagsList(): List<Tag> = tagDao.getAllTagsList()
+
+    suspend fun getTagsForNoteList(noteId: Long): List<Tag> = tagDao.getTagsForNoteList(noteId)
+
+    suspend fun getOrCreateTag(name: String): Tag {
+        val trimmed = name.trim()
+        val existing = tagDao.getTagByNameIgnoreCase(trimmed)
+        if (existing != null) {
+            return existing
+        }
+        val newTag = Tag(name = trimmed, createdAt = System.currentTimeMillis())
+        val generatedId = tagDao.insertTag(newTag)
+        return if (generatedId > 0) {
+            newTag.copy(id = generatedId)
+        } else {
+            // Already exists due to race or unique constraint
+            tagDao.getTagByNameIgnoreCase(trimmed) ?: newTag
+        }
+    }
+
+    suspend fun setNoteTags(noteId: Long, tagIds: List<Long>) {
+        tagDao.deleteCrossRefsForNote(noteId)
+        val refs = tagIds.distinct().map { NoteTagCrossRef(noteId = noteId, tagId = it) }
+        if (refs.isNotEmpty()) {
+            tagDao.insertCrossRefs(refs)
+        }
+    }
+
+    suspend fun deleteTag(tagId: Long) {
+        tagDao.deleteCrossRefsForNote(tagId)
+        tagDao.deleteTagById(tagId)
+    }
+
+    suspend fun insertNoteWithTags(note: Note, tagIds: List<Long>): Long {
+        val noteId = noteDao.insertNote(note)
+        setNoteTags(noteId, tagIds)
+        return noteId
+    }
+
+    suspend fun updateNoteWithTags(note: Note, tagIds: List<Long>) {
+        noteDao.updateNote(note)
+        setNoteTags(note.id, tagIds)
     }
 
     suspend fun insertTask(task: Task): Long = taskDao.insertTask(task)

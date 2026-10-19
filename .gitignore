@@ -23,6 +23,11 @@ debug.keystore
 *.jks
 *.keystore
 keystore-credentials.txt
+debug.keystore.base64
 
 # APKs copied out by build-apk.ps1
 /dist
+/.build-outputs
+node_modules/
+.aistudio/
+bun.lock

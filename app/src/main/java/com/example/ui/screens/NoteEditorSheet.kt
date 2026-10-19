@@ -11,8 +11,13 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,7 +33,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -54,6 +62,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Note
+import com.example.data.Tag
+import com.example.ui.components.TagSelectorDialog
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.CharcoalPrimary
 import com.example.ui.theme.CharcoalSecondary
@@ -62,13 +72,20 @@ import com.example.ui.theme.DividerColor
 import com.example.ui.theme.WarmBackground
 import com.example.util.DateUtils
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NoteEditorSheet(
     isOpen: Boolean,
     noteToEdit: Note?,
     onDismiss: () -> Unit,
     onSave: (title: String, content: String, isPinned: Boolean) -> Unit,
-    onDelete: (Note) -> Unit = {}
+    onDelete: (Note) -> Unit = {},
+    availableTags: List<Tag> = emptyList(),
+    initialSelectedTagIds: List<Long> = emptyList(),
+    onSaveWithTags: (title: String, content: String, isPinned: Boolean, tagIds: List<Long>) -> Unit = { t, c, p, _ ->
+        onSave(t, c, p)
+    },
+    onCreateTag: (String) -> Tag = { Tag(name = it) }
 ) {
     BackHandler(enabled = isOpen) {
         onDismiss()
@@ -100,11 +117,17 @@ fun NoteEditorSheet(
         }
         var content by remember(noteToEdit) { mutableStateOf(noteToEdit?.content ?: "") }
         var isPinned by remember(noteToEdit) { mutableStateOf(noteToEdit?.isPinned ?: false) }
+        var selectedTagIds by remember(noteToEdit, initialSelectedTagIds) {
+            mutableStateOf(initialSelectedTagIds)
+        }
+        var isTagDialogOpen by remember { mutableStateOf(false) }
 
-        LaunchedEffect(noteToEdit) {
+        LaunchedEffect(noteToEdit, initialSelectedTagIds) {
             title = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
             content = noteToEdit?.content ?: ""
             isPinned = noteToEdit?.isPinned ?: false
+            selectedTagIds = initialSelectedTagIds
+            isTagDialogOpen = false
         }
 
         Surface(
@@ -142,7 +165,7 @@ fun NoteEditorSheet(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        // Trash can delete icon (Requirement 1)
+                        // Trash can delete icon
                         if (noteToEdit != null) {
                             IconButton(
                                 onClick = { onDelete(noteToEdit) },
@@ -160,6 +183,23 @@ fun NoteEditorSheet(
                             Spacer(modifier = Modifier.width(4.dp))
                         }
 
+                        // Tag icon button beside trash can
+                        val hasTags = selectedTagIds.isNotEmpty()
+                        IconButton(
+                            onClick = { isTagDialogOpen = true },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("note_tag_button")
+                        ) {
+                            Icon(
+                                imageVector = if (hasTags) Icons.Filled.Label else Icons.Outlined.Label,
+                                contentDescription = if (hasTags) "Tags (${selectedTagIds.size})" else "Add tags",
+                                tint = if (hasTags) AmberAccent else CharcoalSecondary
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(4.dp))
+
                         // Pin icon
                         IconButton(
                             onClick = { isPinned = !isPinned },
@@ -176,9 +216,9 @@ fun NoteEditorSheet(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        // Save button
+                        // Save button - preserved position, spacing and interaction
                         Button(
-                            onClick = { onSave(title, content, isPinned) },
+                            onClick = { onSaveWithTags(title, content, isPinned, selectedTagIds) },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = AmberAccent,
                                 contentColor = Color.White
@@ -209,6 +249,36 @@ fun NoteEditorSheet(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
                 )
+
+                // Tag chips in note editor
+                val currentTags = availableTags.filter { selectedTagIds.contains(it.id) }
+                if (currentTags.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                    ) {
+                        currentTags.forEach { tag ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(AmberAccent.copy(alpha = 0.15f))
+                                    .clickable { isTagDialogOpen = true }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .testTag("note_tag_chip_${tag.id}")
+                            ) {
+                                Text(
+                                    text = "#${tag.name}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = AmberAccent
+                                )
+                            }
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -279,5 +349,15 @@ fun NoteEditorSheet(
                 Spacer(modifier = Modifier.height(12.dp))
             }
         }
+
+        // Tag Selector Dialog
+        TagSelectorDialog(
+            isOpen = isTagDialogOpen,
+            availableTags = availableTags,
+            initialSelectedTagIds = selectedTagIds,
+            onConfirm = { updatedTagIds -> selectedTagIds = updatedTagIds },
+            onDismiss = { isTagDialogOpen = false },
+            onCreateTag = onCreateTag
+        )
     }
 }

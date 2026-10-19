@@ -20,9 +20,7 @@ object DateUtils {
     private val monthDayYearTimeFormat = threadLocalFormatter("MMM d, yyyy · HH:mm")
 
     private fun threadLocalFormatter(pattern: String): ThreadLocal<SimpleDateFormat> =
-        object : ThreadLocal<SimpleDateFormat>() {
-            override fun initialValue(): SimpleDateFormat = SimpleDateFormat(pattern, Locale.ENGLISH)
-        }
+        ThreadLocal.withInitial { SimpleDateFormat(pattern, Locale.ENGLISH) }
 
     fun formatNoteDate(timestamp: Long): String {
         val now = Calendar.getInstance()
@@ -34,24 +32,25 @@ object DateUtils {
         val isYesterday = now.get(Calendar.YEAR) == noteDate.get(Calendar.YEAR) &&
                 now.get(Calendar.DAY_OF_YEAR) - noteDate.get(Calendar.DAY_OF_YEAR) == 1
 
+        val formatter = timeFormat.get()!!
         return when {
-            isToday -> "Today, ${timeFormat.get().format(Date(timestamp))}"
-            isYesterday -> "Yesterday, ${timeFormat.get().format(Date(timestamp))}"
-            now.get(Calendar.YEAR) == noteDate.get(Calendar.YEAR) -> monthDayFormat.get().format(Date(timestamp))
-            else -> fullDateFormat.get().format(Date(timestamp))
+            isToday -> "Today, ${formatter.format(Date(timestamp))}"
+            isYesterday -> "Yesterday, ${formatter.format(Date(timestamp))}"
+            now.get(Calendar.YEAR) == noteDate.get(Calendar.YEAR) -> monthDayFormat.get()!!.format(Date(timestamp))
+            else -> fullDateFormat.get()!!.format(Date(timestamp))
         }
     }
 
     fun formatDetailedDateTime(timestamp: Long): String {
-        return detailedFormat.get().format(Date(timestamp))
+        return detailedFormat.get()!!.format(Date(timestamp))
     }
 
     fun formatDueDate(timestamp: Long): String {
-        return fullDateOnlyFormat.get().format(Date(timestamp))
+        return fullDateOnlyFormat.get()!!.format(Date(timestamp))
     }
 
     fun formatDueTime(timestamp: Long): String {
-        return timeFormat.get().format(Date(timestamp))
+        return timeFormat.get()!!.format(Date(timestamp))
     }
 
     fun formatCardDue(dueTimestamp: Long?, legacyDueDate: String?): String? {
@@ -63,14 +62,14 @@ object DateUtils {
         val isTomorrow = now.get(Calendar.YEAR) == due.get(Calendar.YEAR) &&
                 due.get(Calendar.DAY_OF_YEAR) - now.get(Calendar.DAY_OF_YEAR) == 1
 
-        val timeStr = timeFormat.get().format(Date(dueTimestamp))
+        val timeStr = timeFormat.get()!!.format(Date(dueTimestamp))
         return when {
             isToday -> "Today, $timeStr"
             isTomorrow -> "Tomorrow, $timeStr"
             now.get(Calendar.YEAR) == due.get(Calendar.YEAR) ->
-                monthDayTimeFormat.get().format(Date(dueTimestamp))
+                monthDayTimeFormat.get()!!.format(Date(dueTimestamp))
             else ->
-                monthDayYearTimeFormat.get().format(Date(dueTimestamp))
+                monthDayYearTimeFormat.get()!!.format(Date(dueTimestamp))
         }
     }
 

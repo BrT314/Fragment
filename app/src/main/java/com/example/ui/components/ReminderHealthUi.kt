@@ -124,16 +124,32 @@ fun ReminderHealthBanner(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            val context = LocalContext.current
+            val handleFixNow = {
+                when {
+                    health.batteryRestricted -> {
+                        val requested = ReminderDiagnostics.requestBatteryOptimizationExemption(context)
+                        if (!requested) ReminderDiagnostics.openAppDetails(context)
+                    }
+                    !health.notificationsEnabled || health.channelBlocked -> {
+                        val opened = ReminderDiagnostics.openNotificationSettings(context)
+                        if (!opened) ReminderDiagnostics.openAppDetails(context)
+                    }
+                    !health.exactAlarmsAllowed -> {
+                        val opened = ReminderDiagnostics.openExactAlarmSettings(context)
+                        if (!opened) ReminderDiagnostics.openAppDetails(context)
+                    }
+                    else -> {
+                        val requested = ReminderDiagnostics.requestBatteryOptimizationExemption(context)
+                        if (!requested) ReminderDiagnostics.openAppDetails(context)
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onReviewClick
-                    )
-                    .padding(vertical = 2.dp)
-                    .testTag("reminder_health_fix_button"),
+                    .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -141,13 +157,27 @@ fun ReminderHealthBanner(
                     text = nextReminderAt?.let { "Next reminder ${DateUtils.formatRelativeToNow(it)}" }
                         ?: "No reminder is currently armed",
                     fontSize = 12.sp,
-                    color = CharcoalTertiary
+                    color = CharcoalTertiary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onReviewClick
+                        )
                 )
                 Text(
                     text = "Fix now",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = AmberAccentDark
+                    color = AmberAccentDark,
+                    modifier = Modifier
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = handleFixNow
+                        )
+                        .testTag("reminder_health_fix_button")
                 )
             }
         }

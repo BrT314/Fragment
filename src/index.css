@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --charcoal-primary: #1E1D1B;
+    --charcoal-secondary: #75716B;
+    --charcoal-tertiary: #A39F98;
+    --warm-background: #F7F6F2;
+    --card-white: #FFFFFF;
+    --card-border: #EAE7E1;
+    --card-border-focused: #D4CFC6;
+    --amber-accent: #F09F33;
+    --amber-accent-light: #FDF4E7;
+    --amber-accent-dark: #C77A1A;
+    --completed-muted: #948F87;
+    --completed-bg: #FAF9F6;
+    --divider-color: #EFECE6;
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--warm-background);
+    color: var(--charcoal-primary);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Hide scrollbar for tabs and clean look */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

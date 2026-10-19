@@ -108,6 +108,7 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
+    val tags by viewModel.tags.collectAsStateWithLifecycle()
     val noteEditorState by viewModel.noteEditorState.collectAsStateWithLifecycle()
     val taskEditorState by viewModel.taskEditorState.collectAsStateWithLifecycle()
 
@@ -193,6 +194,14 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
             },
             onDelete = { note ->
                 viewModel.deleteNote(note)
+            },
+            availableTags = tags,
+            initialSelectedTagIds = noteEditorState.tagIds,
+            onSaveWithTags = { title, content, isPinned, tagIds ->
+                viewModel.saveNote(title, content, isPinned, tagIds)
+            },
+            onCreateTag = { name ->
+                viewModel.createTagSync(name)
             }
         )
 

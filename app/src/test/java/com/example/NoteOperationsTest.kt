@@ -180,4 +180,38 @@ class NoteOperationsTest {
 
         composeTestRule.onNodeWithTag("note_empty_placeholder_20", useUnmergedTree = true).assertExists()
     }
+
+    @Test
+    fun noteEditorSheet_displaysTagButton_andOpensTagDialog() {
+        val testNote = Note(
+            id = 55L,
+            title = "Tagged Note",
+            content = "Testing tag button",
+            updatedAt = System.currentTimeMillis()
+        )
+
+        composeTestRule.setContent {
+            FragmentsTheme {
+                NoteEditorSheet(
+                    isOpen = true,
+                    noteToEdit = testNote,
+                    onDismiss = {},
+                    onSave = { _, _, _ -> },
+                    availableTags = listOf(
+                        com.example.data.Tag(id = 1L, name = "movie"),
+                        com.example.data.Tag(id = 2L, name = "study")
+                    ),
+                    initialSelectedTagIds = listOf(1L)
+                )
+            }
+        }
+
+        // Verify tag button exists
+        composeTestRule.onNodeWithTag("note_tag_button").assertExists().performClick()
+        // Verify tag dialog opens
+        composeTestRule.onNodeWithTag("tag_selector_dialog").assertExists()
+        composeTestRule.onNodeWithTag("new_tag_input").assertExists()
+        composeTestRule.onNodeWithTag("tag_chip_1").assertExists()
+        composeTestRule.onNodeWithTag("tag_chip_2").assertExists()
+    }
 }

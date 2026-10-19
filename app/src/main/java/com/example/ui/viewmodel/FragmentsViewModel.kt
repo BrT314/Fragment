@@ -7,6 +7,7 @@ import com.example.data.AppDatabase
 import com.example.data.FragmentsRepository
 import com.example.data.Note
 import com.example.data.ReminderOccurrence
+import com.example.data.Tag
 import com.example.data.Task
 import com.example.util.DateUtils
 import com.example.util.ReminderScheduler
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 enum class ScreenTab {
     NOTES,
@@ -25,7 +27,8 @@ enum class ScreenTab {
 
 data class NoteEditorState(
     val isOpen: Boolean = false,
-    val note: Note? = null
+    val note: Note? = null,
+    val tagIds: List<Long> = emptyList()
 )
 
 data class TaskEditorState(
@@ -39,6 +42,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
 
     val notes: StateFlow<List<Note>>
     val tasks: StateFlow<List<Task>>
+    val tags: StateFlow<List<Tag>>
 
     private val _currentTab = MutableStateFlow(ScreenTab.NOTES)
     val currentTab: StateFlow<ScreenTab> = _currentTab.asStateFlow()
@@ -51,7 +55,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         val db = AppDatabase.getDatabase(application)
-        repository = FragmentsRepository(db.noteDao(), db.taskDao())
+        repository = FragmentsRepository(db.noteDao(), db.taskDao(), db.tagDao())
 
         notes = repository.allNotes.stateIn(
             scope = viewModelScope,
@@ -60,6 +64,12 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         )
 
         tasks = repository.allTasks.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+        tags = repository.allTags.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
@@ -140,18 +150,47 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
 
     // Notes Actions
     fun openCreateNote() {
-        _noteEditorState.value = NoteEditorState(isOpen = true, note = null)
+        _noteEditorState.value = NoteEditorState(isOpen = true, note = null, tagIds = emptyList())
     }
 
     fun openEditNote(note: Note) {
-        _noteEditorState.value = NoteEditorState(isOpen = true, note = note)
+        viewModelScope.launch {
+            val noteTags = repository.getTagsForNoteList(note.id)
+            _noteEditorState.value = NoteEditorState(
+                isOpen = true,
+                note = note,
+                tagIds = noteTags.map { it.id }
+            )
+        }
     }
 
     fun closeNoteEditor() {
-        _noteEditorState.value = NoteEditorState(isOpen = false, note = null)
+        _noteEditorState.value = NoteEditorState(isOpen = false, note = null, tagIds = emptyList())
     }
 
-    fun saveNote(title: String, content: String, isPinned: Boolean) {
+    fun createTagSync(name: String): Tag {
+        return runBlocking {
+            repository.getOrCreateTag(name)
+        }
+    }
+
+    fun deleteTag(tagId: Long) {
+        viewModelScope.launch {
+            repository.deleteTag(tagId)
+            if (_noteEditorState.value.tagIds.contains(tagId)) {
+                _noteEditorState.value = _noteEditorState.value.copy(
+                    tagIds = _noteEditorState.value.tagIds - tagId
+                )
+            }
+        }
+    }
+
+    fun saveNote(
+        title: String,
+        content: String,
+        isPinned: Boolean,
+        tagIds: List<Long> = emptyList()
+    ) {
         viewModelScope.launch {
             val currentNote = _noteEditorState.value.note
             val trimmedTitle = title.trim()
@@ -169,14 +208,15 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
                 val pinned = allNotes.filter { it.isPinned }
                 val unpinned = allNotes.filter { !it.isPinned }
 
-                repository.insertNote(
+                val noteId = repository.insertNoteWithTags(
                     Note(
                         title = finalTitle,
                         content = trimmedContent,
                         updatedAt = System.currentTimeMillis(),
                         isPinned = isPinned,
                         orderIndex = 0
-                    )
+                    ),
+                    tagIds
                 )
 
                 val updatedOthers = if (isPinned) {
@@ -210,19 +250,26 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
                     val allToUpdate = newPinned.mapIndexed { idx, n -> n.copy(orderIndex = idx) } +
                             newUnpinned.mapIndexed { idx, n -> n.copy(orderIndex = idx) }
                     repository.updateNotes(allToUpdate)
+                    repository.setNoteTags(currentNote.id, tagIds)
                 } else {
-                    repository.updateNote(
+                    repository.updateNoteWithTags(
                         currentNote.copy(
                             title = finalTitle,
                             content = trimmedContent,
                             updatedAt = System.currentTimeMillis(),
                             isPinned = isPinned
-                        )
+                        ),
+                        tagIds
                     )
                 }
             }
             closeNoteEditor()
         }
+    }
+
+    // Backwards-compatibility overload
+    fun saveNote(title: String, content: String, isPinned: Boolean) {
+        saveNote(title, content, isPinned, _noteEditorState.value.tagIds)
     }
 
     fun reorderNotes(orderedNotes: List<Note>) {
@@ -272,7 +319,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveTask(
         title: String,
         dueTimestamp: Long? = null,
-        reminderEnabled: Boolean = false,
+        reminderEnabled: Boolean = true,
         occurrences: List<ReminderOccurrence> = emptyList(),
         notes: String? = null
     ) {
@@ -321,7 +368,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
             } else {
                 val updatedTask = currentTask.copy(
                     title = trimmedTitle,
-                    dueDate = formattedDue ?: currentTask.dueDate,
+                    dueDate = formattedDue,
                     dueTimestamp = dueTimestamp,
                     reminderEnabled = reminderEnabled,
                     reminderTimestamp = dueTimestamp,
@@ -333,8 +380,6 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
                 if (reminderEnabled && !updatedTask.isCompleted) {
                     ReminderScheduler.scheduleReminders(context, updatedTask)
                 } else {
-                    // Pass the previous occurrence ids too: the persisted registry can be missing
-                    // (restored backup, ROM cleanup), and an orphaned alarm would still fire.
                     ReminderScheduler.cancelReminders(
                         context,
                         updatedTask.id,
@@ -397,10 +442,8 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val context = getApplication<Application>().applicationContext
             if (!task.isCompleted) {
-                // Marking task completed -> cancel all future scheduled reminders
                 ReminderScheduler.cancelReminders(context, task.id, task.occurrences.map { it.id })
             } else if (task.reminderEnabled) {
-                // Reopening task -> reschedule active reminders if alarm enabled
                 ReminderScheduler.scheduleReminders(context, task.copy(isCompleted = false))
             }
             repository.toggleTaskComplete(task)

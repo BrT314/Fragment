@@ -103,7 +103,7 @@ fun TaskEditorSheet(
 
     var title by remember(taskToEdit) { mutableStateOf(taskToEdit?.title ?: "") }
     var dueTimestamp by remember(taskToEdit) { mutableStateOf(taskToEdit?.dueTimestamp) }
-    var alarmEnabled by remember(taskToEdit) { mutableStateOf(taskToEdit?.reminderEnabled ?: false) }
+    var alarmEnabled by remember(taskToEdit) { mutableStateOf(taskToEdit?.reminderEnabled ?: true) }
     var customOccurrences by remember(taskToEdit) {
         mutableStateOf(taskToEdit?.occurrences?.sortedBy { it.timestamp } ?: emptyList())
     }
@@ -204,6 +204,16 @@ fun TaskEditorSheet(
 
                     Button(
                         onClick = {
+                            val hasReminders = alarmEnabled && (dueTimestamp != null || customOccurrences.isNotEmpty())
+                            if (hasReminders && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                if (ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
                             onSave(
                                 title,
                                 dueTimestamp,
