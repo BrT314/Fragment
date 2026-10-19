@@ -3,6 +3,7 @@ import { Pin, Plus, Tag as TagIcon, ArrowLeft, ChevronRight, Folder } from 'luci
 import { Note } from '../types';
 import { DateUtils } from '../utils/dateUtils';
 import { useFragments } from '../context/FragmentsContext';
+import { AppIconShowcaseModal } from '../components/AppIconShowcaseModal';
 
 interface NotesScreenProps {
   notes: Note[];
@@ -24,6 +25,7 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
   const [viewMode, setViewMode] = useState<'all' | 'tags'>('all');
   const [selectedTagId, setSelectedTagId] = useState<string | 'untagged' | null>(null);
   const [draggedId, setDraggedId] = useState<number | null>(null);
+  const [isIconModalOpen, setIsIconModalOpen] = useState(false);
 
   // Notes segregation for default 'all' view
   const pinnedNotes = notes.filter(n => n.isPinned);
@@ -154,8 +156,20 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
           )}
         </div>
 
-        {/* Action Buttons: Tag Toggle + Add Note */}
+        {/* Action Buttons: App Icon + Tag Toggle + Add Note */}
         <div className="flex items-center gap-2 shrink-0 pt-0.5">
+          {/* App Icon preview & inspector button */}
+          <button
+            type="button"
+            onClick={() => setIsIconModalOpen(true)}
+            data-testid="app_icon_button"
+            className="w-10 h-10 rounded-full flex items-center justify-center p-1 bg-white border border-[#EAE7E1] hover:border-[#D4CFC6] shadow-2xs hover:scale-105 active:scale-95 transition-all cursor-pointer group"
+            title="查看与导出重构 App 图标"
+            aria-label="查看与导出重构 App 图标"
+          >
+            <img src="/app-icon.svg" alt="App Icon" className="w-full h-full object-contain rounded-lg" />
+          </button>
+
           {/* Tag view toggle button */}
           <button
             type="button"
@@ -455,6 +469,12 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
           )}
         </div>
       )}
+
+      {/* App Icon Showcase & Export Modal */}
+      <AppIconShowcaseModal
+        isOpen={isIconModalOpen}
+        onClose={() => setIsIconModalOpen(false)}
+      />
     </div>
   );
 };
