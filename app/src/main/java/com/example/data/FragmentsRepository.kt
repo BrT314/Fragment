@@ -76,7 +76,9 @@ class FragmentsRepository(
     }
 
     suspend fun deleteTag(tagId: Long) {
-        tagDao.deleteCrossRefsForNote(tagId)
+        // Detach the tag from every note first. Passing the tag id to the
+        // note-scoped query used to delete unrelated note links instead.
+        tagDao.deleteCrossRefsForTag(tagId)
         tagDao.deleteTagById(tagId)
     }
 

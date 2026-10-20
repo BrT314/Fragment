@@ -227,6 +227,9 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
             },
             onCreateTag = { name ->
                 viewModel.createTagSync(name)
+            },
+            onDeleteTag = { tagId ->
+                viewModel.deleteTag(tagId)
             }
         )
 

@@ -20,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material3.Button
@@ -298,16 +297,6 @@ fun TagSelectorDialog(
                                                 }
                                             }
                                         ) {
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    tint = AmberAccent,
-                                                    modifier = Modifier
-                                                        .size(14.dp)
-                                                        .padding(end = 4.dp)
-                                                )
-                                            }
                                             Text(
                                                 text = tag.name,
                                                 fontSize = 12.sp,

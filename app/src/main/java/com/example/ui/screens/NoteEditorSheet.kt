@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -85,7 +87,8 @@ fun NoteEditorSheet(
     onSaveWithTags: (title: String, content: String, isPinned: Boolean, tagIds: List<Long>) -> Unit = { t, c, p, _ ->
         onSave(t, c, p)
     },
-    onCreateTag: (String) -> Tag = { Tag(name = it) }
+    onCreateTag: (String) -> Tag = { Tag(name = it) },
+    onDeleteTag: (Long) -> Unit = {}
 ) {
     BackHandler(enabled = isOpen) {
         onDismiss()
@@ -121,13 +124,21 @@ fun NoteEditorSheet(
             mutableStateOf(initialSelectedTagIds)
         }
         var isTagDialogOpen by remember { mutableStateOf(false) }
+        var showDeleteDialog by remember { mutableStateOf(false) }
 
-        LaunchedEffect(noteToEdit, initialSelectedTagIds) {
+        LaunchedEffect(noteToEdit) {
             title = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
             content = noteToEdit?.content ?: ""
             isPinned = noteToEdit?.isPinned ?: false
             selectedTagIds = initialSelectedTagIds
             isTagDialogOpen = false
+            showDeleteDialog = false
+        }
+
+        // Deleting a tag updates the selected ids from outside; keep any text the
+        // user has already typed instead of reloading the whole editor.
+        LaunchedEffect(initialSelectedTagIds) {
+            selectedTagIds = initialSelectedTagIds
         }
 
         Surface(
@@ -165,10 +176,10 @@ fun NoteEditorSheet(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        // Trash can delete icon
+                        // Trash can delete icon - asks for confirmation first
                         if (noteToEdit != null) {
                             IconButton(
-                                onClick = { onDelete(noteToEdit) },
+                                onClick = { showDeleteDialog = true },
                                 modifier = Modifier
                                     .size(44.dp)
                                     .testTag("note_delete_button")
@@ -357,7 +368,55 @@ fun NoteEditorSheet(
             initialSelectedTagIds = selectedTagIds,
             onConfirm = { updatedTagIds -> selectedTagIds = updatedTagIds },
             onDismiss = { isTagDialogOpen = false },
-            onCreateTag = onCreateTag
+            onCreateTag = onCreateTag,
+            onDeleteTag = onDeleteTag
         )
+
+        // Deleting a note is irreversible, so it always goes through this prompt.
+        val noteBeingEdited = noteToEdit
+        if (showDeleteDialog && noteBeingEdited != null) {
+            AlertDialog(
+                onDismissRequest = { showDeleteDialog = false },
+                title = {
+                    Text(
+                        text = "Delete this note?",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CharcoalPrimary
+                    )
+                },
+                text = {
+                    Text(
+                        text = "This fragment will be permanently removed. This cannot be undone.",
+                        fontSize = 13.sp,
+                        color = CharcoalSecondary
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showDeleteDialog = false
+                            onDelete(noteBeingEdited)
+                        },
+                        modifier = Modifier.testTag("note_delete_confirm")
+                    ) {
+                        Text(
+                            text = "Delete",
+                            color = Color(0xFFB3261E),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showDeleteDialog = false },
+                        modifier = Modifier.testTag("note_delete_cancel")
+                    ) {
+                        Text(text = "Cancel", color = CharcoalSecondary)
+                    }
+                },
+                containerColor = WarmBackground
+            )
+        }
     }
 }

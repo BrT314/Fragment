@@ -38,6 +38,9 @@ interface TagDao {
     @Query("DELETE FROM note_tag_cross_ref WHERE noteId = :noteId")
     suspend fun deleteCrossRefsForNote(noteId: Long)
 
+    @Query("DELETE FROM note_tag_cross_ref WHERE tagId = :tagId")
+    suspend fun deleteCrossRefsForTag(tagId: Long)
+
     @Query("DELETE FROM tags WHERE id = :tagId")
     suspend fun deleteTagById(tagId: Long)
 

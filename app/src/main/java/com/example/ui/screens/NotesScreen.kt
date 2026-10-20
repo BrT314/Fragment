@@ -24,15 +24,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -229,75 +227,29 @@ fun NotesScreen(
                         }
                     }
 
-                    // Top Right Actions: Tag View Switcher + Add Note Button
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(top = 2.dp)
+                    // Top right: a single note icon that flips the list between the
+                    // note stream and the tag folders. No box, no label - the tint
+                    // carries the state (amber while the tag folders are showing).
+                    IconButton(
+                        onClick = {
+                            viewMode = if (viewMode == "tags") "all" else "tags"
+                            selectedTagId = null
+                        },
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(40.dp)
+                            .testTag("toggle_tag_view_button")
                     ) {
-                        // Tag view mode toggle button - clearly visible on all mobile screens
-                        Surface(
-                            shape = CircleShape,
-                            color = if (viewMode == "tags") Color(0xFFFDF4E7) else CardWhite,
-                            border = BorderStroke(
-                                width = if (viewMode == "tags") 1.5.dp else 1.dp,
-                                color = if (viewMode == "tags") AmberAccent else CardBorder
-                            ),
-                            shadowElevation = 1.dp,
-                            modifier = Modifier
-                                .height(40.dp)
-                                .clickable {
-                                    viewMode = if (viewMode == "tags") "all" else "tags"
-                                    selectedTagId = null
-                                }
-                                .testTag("toggle_tag_view_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 14.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Sell,
-                                    contentDescription = "Toggle note browsing mode",
-                                    tint = if (viewMode == "tags") AmberAccent else CharcoalSecondary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (viewMode == "tags") "全部" else "标签",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (viewMode == "tags") AmberAccent else CharcoalPrimary
-                                )
-                            }
-                        }
-
-                        // Add Note Button
-                        Surface(
-                            shape = CircleShape,
-                            color = AmberAccent,
-                            shadowElevation = 2.dp,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clickable {
-                                    if (viewMode == "tags" && selectedTagId != null && selectedTagId != -1L) {
-                                        onAddNote(listOf(selectedTagId!!))
-                                    } else {
-                                        onAddNote(null)
-                                    }
-                                }
-                                .testTag("add_note_button")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Add note",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = if (viewMode == "tags") {
+                                Icons.Filled.Description
+                            } else {
+                                Icons.Outlined.Description
+                            },
+                            contentDescription = if (viewMode == "tags") "Show all notes" else "Browse notes by tag",
+                            tint = if (viewMode == "tags") AmberAccent else CharcoalPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
             }
@@ -448,7 +400,7 @@ fun NotesScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Tap the plus button above to capture a note under this tag.",
+                                text = "Long-press the Notes tab to capture a note under this tag.",
                                 fontSize = 13.sp,
                                 color = CharcoalSecondary
                             )
@@ -536,23 +488,6 @@ private fun TagCategoryCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isUntagged) Color(0xFFF7F5F0) else Color(0xFFFDF4E7),
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isUntagged) Icons.Default.Folder else Icons.Default.Sell,
-                            contentDescription = null,
-                            tint = if (isUntagged) CharcoalSecondary else AmberAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(14.dp))
-
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!isUntagged) {
@@ -811,7 +746,7 @@ private fun EmptyNotesView() {
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Tap the plus button above or long-press Notes to capture your first thought.",
+            text = "Long-press the Notes tab to capture your first thought.",
             fontSize = 14.sp,
             color = CharcoalSecondary
         )
