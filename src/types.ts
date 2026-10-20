@@ -34,7 +34,7 @@ export interface Task {
   orderIndex: number;
 }
 
-export type ScreenTab = 'notes' | 'tasks';
+export type ScreenTab = 'notes' | 'data' | 'tasks';
 
 export interface ReminderHealth {
   notificationsEnabled: boolean;

@@ -23,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 
 enum class ScreenTab {
     NOTES,
+    DATA,
     TASKS
 }
 

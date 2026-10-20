@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.Task
 import com.example.ui.components.FragmentsBottomNav
+import com.example.ui.screens.DataScreen
 import com.example.ui.screens.NoteEditorSheet
 import com.example.ui.screens.NotesScreen
 import com.example.ui.screens.TaskEditorSheet
@@ -150,6 +151,9 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                                 viewModel.setTab(ScreenTab.NOTES)
                                 viewModel.openCreateNote()
                             }
+                            ScreenTab.DATA -> {
+                                viewModel.setTab(ScreenTab.DATA)
+                            }
                             ScreenTab.TASKS -> {
                                 viewModel.setTab(ScreenTab.TASKS)
                                 viewModel.openCreateTask()
@@ -178,6 +182,13 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                             onDeleteNote = { viewModel.deleteNote(it) },
                             onReorderNotes = { viewModel.reorderNotes(it) },
                             onAddNote = { tagIds -> viewModel.openCreateNote(tagIds) }
+                        )
+                    }
+                    ScreenTab.DATA -> {
+                        DataScreen(
+                            notes = notes,
+                            tags = tags,
+                            noteTagsMap = noteTagsMap
                         )
                     }
                     ScreenTab.TASKS -> {

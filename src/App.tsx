@@ -2,6 +2,7 @@ import React from 'react';
 import { useFragments } from './context/FragmentsContext';
 import { NotesScreen } from './screens/NotesScreen';
 import { TasksScreen } from './screens/TasksScreen';
+import { DataScreen } from './screens/DataScreen';
 import { FragmentsBottomNav } from './components/FragmentsBottomNav';
 import { NoteEditorModal } from './components/NoteEditorModal';
 import { TaskEditorModal } from './components/TaskEditorModal';
@@ -36,13 +37,15 @@ export const App: React.FC = () => {
     dismissActiveAlert
   } = useFragments();
 
-  const handleTabLongPress = (tab: 'notes' | 'tasks') => {
+  const handleTabLongPress = (tab: 'notes' | 'data' | 'tasks') => {
     if (tab === 'notes') {
       setTab('notes');
       openCreateNote();
-    } else {
+    } else if (tab === 'tasks') {
       setTab('tasks');
       openCreateTask();
+    } else {
+      setTab('data');
     }
   };
 
@@ -74,7 +77,7 @@ export const App: React.FC = () => {
 
       {/* Main View Area */}
       <main className="flex-1 overflow-x-hidden">
-        {currentTab === 'notes' ? (
+        {currentTab === 'notes' && (
           <NotesScreen
             notes={notes}
             onNoteClick={openEditNote}
@@ -83,7 +86,9 @@ export const App: React.FC = () => {
             onReorderNotes={reorderNotes}
             onAddNote={openCreateNote}
           />
-        ) : (
+        )}
+        {currentTab === 'data' && <DataScreen />}
+        {currentTab === 'tasks' && (
           <TasksScreen
             tasks={tasks}
             onTaskClick={openEditTask}

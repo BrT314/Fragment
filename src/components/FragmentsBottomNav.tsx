@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { StickyNote, CheckCircle2 } from 'lucide-react';
+import { StickyNote, Archive, CheckCircle2 } from 'lucide-react';
 import { ScreenTab } from '../types';
 
 interface FragmentsBottomNavProps {
@@ -59,6 +59,29 @@ export const FragmentsBottomNav: React.FC<FragmentsBottomNavProps> = ({
             }`}
           >
             Notes
+          </span>
+        </button>
+
+        {/* Data Tab */}
+        <button
+          type="button"
+          onClick={() => onTabSelected('data')}
+          data-testid="nav_data"
+          className="flex-1 flex flex-col items-center justify-center py-2 h-full rounded-xl transition-all active:scale-95 group"
+        >
+          <Archive
+            className={`w-5 h-5 transition-colors ${
+              currentTab === 'data' ? 'text-[#1E1D1B]' : 'text-[#A39F98] group-hover:text-[#75716B]'
+            }`}
+          />
+          <span
+            className={`text-xs mt-1 transition-colors ${
+              currentTab === 'data'
+                ? 'font-semibold text-[#1E1D1B]'
+                : 'font-normal text-[#75716B]'
+            }`}
+          >
+            Data
           </span>
         </button>
 

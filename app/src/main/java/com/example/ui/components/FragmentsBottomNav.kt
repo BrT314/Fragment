@@ -18,7 +18,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Notes
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.HorizontalDivider
@@ -78,6 +80,17 @@ fun FragmentsBottomNav(
                 testTag = "nav_notes",
                 onClick = { onTabSelected(ScreenTab.NOTES) },
                 onLongClick = { onTabLongPress(ScreenTab.NOTES) },
+                modifier = Modifier.weight(1f)
+            )
+
+            NavItem(
+                title = "Data",
+                isSelected = currentTab == ScreenTab.DATA,
+                selectedIcon = Icons.Filled.Archive,
+                unselectedIcon = Icons.Outlined.Archive,
+                testTag = "nav_data",
+                onClick = { onTabSelected(ScreenTab.DATA) },
+                onLongClick = { onTabLongPress(ScreenTab.DATA) },
                 modifier = Modifier.weight(1f)
             )
 
