@@ -191,6 +191,7 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                             tags = tags,
                             tasks = tasks,
                             noteTagsMap = noteTagsMap,
+                            onBack = { viewModel.setTab(ScreenTab.NOTES) },
                             onRestoreBackup = { payload, onFinished ->
                                 viewModel.restoreBackup(payload, onFinished)
                             }
