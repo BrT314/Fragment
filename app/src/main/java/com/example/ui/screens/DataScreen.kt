@@ -25,13 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,7 +77,7 @@ fun DataScreen(
     val coroutineScope = rememberCoroutineScope()
 
     var exportFormat by remember { mutableStateOf("md") } // "md" or "txt"
-    var headerLang by remember { mutableStateOf("zh") } // "zh" or "en"
+    val headerLang = "zh" // export headers stay in Chinese
     var isExporting by remember { mutableStateOf(false) }
     var exportSuccessMessage by remember { mutableStateOf<String?>(null) }
 
@@ -95,9 +89,6 @@ fun DataScreen(
         SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
     }
     val rootFolderName = "Fragments_Export_$todayStr"
-
-    // Live preview note
-    val previewNote = remember(notes) { notes.firstOrNull() }
 
     LazyColumn(
         modifier = modifier
@@ -128,18 +119,12 @@ fun DataScreen(
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Data & Export",
+                        text = "Backup & Restore",
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = CharcoalPrimary
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Archive, structure, and export your personal fragments.",
-                    fontSize = 13.sp,
-                    color = CharcoalSecondary
-                )
             }
         }
 
@@ -147,7 +132,7 @@ fun DataScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 StatCard(title = "Notes", value = notes.size.toString(), modifier = Modifier.weight(1f))
                 StatCard(title = "Tags", value = tags.size.toString(), modifier = Modifier.weight(1f))
@@ -200,13 +185,6 @@ fun DataScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Packages notes into tag folders with UTF-8 plain text documents.",
-                        fontSize = 12.sp,
-                        color = CharcoalSecondary
-                    )
-
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // Format Selector
@@ -223,46 +201,14 @@ fun DataScreen(
                     ) {
                         OptionButton(
                             title = "Markdown (.md)",
-                            subtitle = "Recommended",
                             isSelected = exportFormat == "md",
                             onClick = { exportFormat = "md" },
                             modifier = Modifier.weight(1f)
                         )
                         OptionButton(
                             title = "Plain Text (.txt)",
-                            subtitle = null,
                             isSelected = exportFormat == "txt",
                             onClick = { exportFormat = "txt" },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Header Language Selector
-                    Text(
-                        text = "Header Labels",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = CharcoalPrimary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OptionButton(
-                            title = "[标题] [时间] [标签]",
-                            subtitle = null,
-                            isSelected = headerLang == "zh",
-                            onClick = { headerLang = "zh" },
-                            modifier = Modifier.weight(1f)
-                        )
-                        OptionButton(
-                            title = "[Title] [Date] [Tags]",
-                            subtitle = null,
-                            isSelected = headerLang == "en",
-                            onClick = { headerLang = "en" },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -295,209 +241,85 @@ fun DataScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    Button(
-                        onClick = {
-                            if (notes.isEmpty()) return@Button
-                            coroutineScope.launch {
-                                isExporting = true
-                                val file = exportNotesToZip(
-                                    context = context,
-                                    notes = notes,
-                                    noteTagsMap = noteTagsMap,
-                                    format = exportFormat,
-                                    headerLang = headerLang,
-                                    rootName = rootFolderName
-                                )
-                                isExporting = false
-                                if (file != null) {
-                                    exportSuccessMessage = "Saved to Downloads: ${file.name}"
-                                    shareExportFile(context, file)
-                                }
-                            }
-                        },
-                        enabled = !isExporting && notes.isNotEmpty(),
+                    val canExport = !isExporting && notes.isNotEmpty()
+
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CharcoalPrimary,
-                            contentColor = Color.White
-                        )
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = canExport) {
+                                coroutineScope.launch {
+                                    isExporting = true
+                                    val file = exportNotesToZip(
+                                        context = context,
+                                        notes = notes,
+                                        noteTagsMap = noteTagsMap,
+                                        format = exportFormat,
+                                        headerLang = headerLang,
+                                        rootName = rootFolderName
+                                    )
+                                    isExporting = false
+                                    if (file != null) {
+                                        exportSuccessMessage = "Saved to Downloads: ${file.name}"
+                                        shareExportFile(context, file)
+                                    }
+                                }
+                            }
+                            .padding(vertical = 14.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Download,
                             contentDescription = null,
+                            tint = if (canExport) CharcoalPrimary else CharcoalTertiary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isExporting) "Generating Archive..." else "Export Notes (ZIP)",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-
-        // Directory Tree Preview
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = CardWhite,
-                border = BorderStroke(1.dp, CardBorder)
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text(
-                        text = "Directory Structure Preview",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = CharcoalPrimary
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = WarmBackground,
-                        border = BorderStroke(1.dp, DividerColor)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = "$rootFolderName/",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CharcoalPrimary
-                            )
-
-                            // Show tags as folders
-                            val activeTagNames = tags.map { it.name }.ifEmpty { listOf("movie", "sffv") }
-                            activeTagNames.forEach { tagName ->
-                                Text(
-                                    text = "  ├── $tagName/",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    color = AmberAccent
-                                )
-                            }
-                            Text(
-                                text = "  └── Untagged/",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                color = CharcoalSecondary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Live Single Note Preview
-        if (previewNote != null) {
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = CardWhite,
-                    border = BorderStroke(1.dp, CardBorder)
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Text(
-                            text = "Single Note Format Preview",
+                            text = if (isExporting) "Generating Archive..." else "Export ZIP",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = CharcoalPrimary
+                            color = if (canExport) CharcoalPrimary else CharcoalTertiary
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        val previewContent = buildNotePreviewContent(
-                            note = previewNote,
-                            tags = noteTagsMap[previewNote.id] ?: emptyList(),
-                            headerLang = headerLang
-                        )
-
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = WarmBackground,
-                            border = BorderStroke(1.dp, DividerColor)
-                        ) {
-                            Text(
-                                text = previewContent,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                color = CharcoalPrimary,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
                     }
                 }
             }
         }
 
-        // Specification Notes
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = WarmBackground,
-                border = BorderStroke(1.dp, CardBorder)
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = null,
-                        tint = AmberAccent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Notes with multiple tags are placed in each corresponding tag folder. Untagged notes go into Untagged/. Titles are sanitized against OS reserved characters.",
-                        fontSize = 11.sp,
-                        color = CharcoalSecondary,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-        }
     }
 }
 
 @Composable
 private fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = CardWhite,
-        border = BorderStroke(1.dp, CardBorder)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = title.uppercase(),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = CharcoalTertiary
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = value,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = CharcoalPrimary
-            )
-        }
+    Column(modifier = modifier) {
+        Text(
+            text = value,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            color = CharcoalPrimary
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(DividerColor)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = title.uppercase(),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = CharcoalSecondary,
+            letterSpacing = 0.6.sp
+        )
     }
 }
 
 @Composable
 private fun OptionButton(
     title: String,
-    subtitle: String?,
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -508,32 +330,18 @@ private fun OptionButton(
         color = if (isSelected) CharcoalPrimary else Color(0xFFFAF8F5),
         border = BorderStroke(1.dp, if (isSelected) CharcoalPrimary else DividerColor)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
         ) {
             Text(
                 text = title,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = if (isSelected) Color.White else CharcoalSecondary
             )
-            if (subtitle != null) {
-                Spacer(modifier = Modifier.width(4.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (isSelected) Color.White.copy(alpha = 0.2f) else Color(0xFFEAE6DF))
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = subtitle,
-                        fontSize = 9.sp,
-                        color = if (isSelected) Color.White else CharcoalSecondary
-                    )
-                }
-            }
         }
     }
 }
