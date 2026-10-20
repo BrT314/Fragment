@@ -153,6 +153,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
     fun onFabClicked() {
         when (_currentTab.value) {
             ScreenTab.NOTES -> openCreateNote()
+            ScreenTab.DATA -> Unit
             ScreenTab.TASKS -> openCreateTask()
         }
     }

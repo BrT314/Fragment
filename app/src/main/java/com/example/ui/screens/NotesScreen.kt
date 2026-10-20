@@ -367,7 +367,7 @@ fun NotesScreen(
                                     modifier = Modifier
                                         .padding(top = 8.dp, bottom = 2.dp)
                                         .testTag("section_other_notes_header")
-                                Ivory)
+                                )
                             }
                         }
 
