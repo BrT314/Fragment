@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -321,10 +322,17 @@ fun ReminderHealthDialog(
                     )
                 }
 
-                HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
+                HealthRow(
+                    icon = { tint -> Icon(Icons.Outlined.Refresh, null, tint = tint, modifier = Modifier.size(18.dp)) },
+                    title = "Autostart (survives swiping the app away)",
+                    subtitle = "Xiaomi, Huawei, OPPO, vivo and similar ROMs cancel every alarm and stop the app's " +
+                        "receivers as soon as it is swiped out of recents. With autostart on, reminders keep firing.",
+                    isOk = false,
+                    actionLabel = "Open",
+                    onAction = { ReminderDiagnostics.openAutostartSettings(context) }
+                )
 
-                // End-to-end proof: same alarm + receiver + notification path a real
-                // task reminder takes, ten seconds from now.
+                HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
                 var testArmedAt by remember { mutableStateOf<Long?>(null) }
                 Column {
                     Text(

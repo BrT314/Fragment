@@ -3,6 +3,7 @@ package com.example.util
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -162,6 +163,65 @@ object ReminderDiagnostics {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return startSafely(context, intent)
+    }
+
+    /**
+     * Opens the manufacturer's "autostart / protected apps" screen.
+     *
+     * This is the only thing that survives a swipe out of the recents list on
+     * MIUI, HyperOS, EMUI, ColorOS, Funtouch and similar ROMs: without the
+     * exemption the system treats the swipe as a force stop, which cancels every
+     * pending alarm and stops the app's receivers from being restarted. No amount
+     * of in-app code can bring those alarms back afterwards.
+     *
+     * There is no public API for this screen, so the known components are tried
+     * in order and the app details page is the last resort.
+     */
+    fun openAutostartSettings(context: Context): Boolean {
+        // Some ROMs answer to an action instead of an explicit component.
+        val actions = listOf(
+            Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT),
+            Intent("miui.intent.action.OP_AUTO_START")
+        )
+        for (intent in actions) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (context.packageManager.resolveActivity(intent, 0) != null && startSafely(context, intent)) {
+                return true
+            }
+        }
+
+        val components = listOf(
+            // Xiaomi / Redmi / POCO (MIUI, HyperOS)
+            ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            // Huawei / Honor
+            ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
+            // OPPO / realme
+            ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+            ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"),
+            ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
+            // vivo / iQOO
+            ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+            ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
+            // Meizu
+            ComponentName("com.meizu.safe", "com.meizu.safe.permission.SmartBGActivity"),
+            // Letv / Asus / Samsung
+            ComponentName("com.letv.android.letvsafe", "com.letv.android.letvsafe.AutobootManageActivity"),
+            ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity"),
+            ComponentName("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity")
+        )
+
+        for (component in components) {
+            val intent = Intent().apply {
+                this.component = component
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (context.packageManager.resolveActivity(intent, 0) != null && startSafely(context, intent)) {
+                return true
+            }
+        }
+
+        return openAppDetails(context)
     }
 
     private fun startSafely(context: Context, intent: Intent): Boolean {

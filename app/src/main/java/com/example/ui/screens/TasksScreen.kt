@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -124,14 +125,37 @@ fun TasksScreen(
             // Header
             item(key = "tasks_header") {
                 Column(modifier = Modifier.padding(bottom = 12.dp)) {
-                    Text(
-                        text = "Tasks",
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CharcoalPrimary,
-                        letterSpacing = (-0.6).sp,
-                        modifier = Modifier.testTag("tasks_page_title")
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Tasks",
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CharcoalPrimary,
+                            letterSpacing = (-0.6).sp,
+                            modifier = Modifier.testTag("tasks_page_title")
+                        )
+
+                        // Everything that decides whether a reminder actually arrives
+                        // lives behind this bell: notifications, exact alarms, battery
+                        // exemption, the ROM autostart switch and a live test.
+                        IconButton(
+                            onClick = { showReminderHealthDialog = true },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("tasks_reminder_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Notifications,
+                                contentDescription = "Reminder settings",
+                                tint = CharcoalSecondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(4.dp))
 
