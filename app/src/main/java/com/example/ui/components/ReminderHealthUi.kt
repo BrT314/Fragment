@@ -191,31 +191,9 @@ fun ReminderHealthBanner(
 @Composable
 fun ReminderReliabilityNotice(
     health: ReminderHealth,
-    hasScheduledTime: Boolean,
     onReviewClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (!hasScheduledTime) {
-        Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp)
-                .testTag("reminder_missing_time_notice"),
-            shape = RoundedCornerShape(12.dp),
-            color = AmberAccentLight,
-            border = BorderStroke(1.dp, AmberAccent.copy(alpha = 0.4f))
-        ) {
-            Text(
-                text = "No future date & time set - add one (or a custom repeat) or no reminder will fire.",
-                fontSize = 12.sp,
-                color = AmberAccentDark,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-            )
-        }
-        return
-    }
-
     if (!health.needsAttention) return
 
     val message = when {

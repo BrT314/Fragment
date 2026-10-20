@@ -239,7 +239,7 @@ fun DataScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FormatPill(
                         title = "Markdown (.md)",
@@ -536,43 +536,45 @@ private fun FormatPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val selectedFill = Color(0xFFF2E9E1) // pale cocoa instead of the heavy solid brown
+
     Row(
         modifier = modifier
             .height(46.dp)
             .clip(RoundedCornerShape(23.dp))
-            .background(if (isSelected) CocoaBrown else Color(0xFFFBF9F5))
+            .background(if (isSelected) selectedFill else Color(0xFFFBF9F5))
             .border(
                 width = 1.dp,
-                color = if (isSelected) CocoaBrown else Color(0xFFEDE8E1),
+                color = if (isSelected) CocoaBrown.copy(alpha = 0.35f) else Color(0xFFEDE8E1),
                 shape = RoundedCornerShape(23.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp),
+            .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = Icons.Outlined.Description,
             contentDescription = null,
-            tint = if (isSelected) Color.White else CharcoalSecondary,
-            modifier = Modifier.size(17.dp)
+            tint = if (isSelected) CocoaBrown else CharcoalSecondary,
+            modifier = Modifier.size(16.dp)
         )
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = title,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isSelected) Color.White else CharcoalPrimary,
+            color = if (isSelected) CocoaBrown else CharcoalPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         if (isSelected) {
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(3.dp))
             Icon(
                 imageVector = Icons.Filled.Check,
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(15.dp)
+                tint = CocoaBrown,
+                modifier = Modifier.size(14.dp)
             )
         }
     }

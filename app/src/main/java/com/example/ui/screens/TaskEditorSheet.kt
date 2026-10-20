@@ -520,7 +520,6 @@ fun TaskEditorSheet(
                     if (alarmEnabled) {
                         ReminderReliabilityNotice(
                             health = reminderHealth,
-                            hasScheduledTime = hasFutureReminder(dueTimestamp, customOccurrences),
                             onReviewClick = { showReminderHealthDialog = true }
                         )
                     }
