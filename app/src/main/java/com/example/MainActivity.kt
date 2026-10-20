@@ -109,8 +109,15 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val tags by viewModel.tags.collectAsStateWithLifecycle()
+    val crossRefs by viewModel.noteCrossRefs.collectAsStateWithLifecycle()
     val noteEditorState by viewModel.noteEditorState.collectAsStateWithLifecycle()
     val taskEditorState by viewModel.taskEditorState.collectAsStateWithLifecycle()
+
+    val noteTagsMap = remember(tags, crossRefs) {
+        val tagMap = tags.associateBy { it.id }
+        crossRefs.groupBy({ it.noteId }, { it.tagId })
+            .mapValues { (_, tagIds) -> tagIds.mapNotNull { tagMap[it] } }
+    }
 
     val context = LocalContext.current
 
@@ -164,10 +171,13 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                     ScreenTab.NOTES -> {
                         NotesScreen(
                             notes = notes,
+                            tags = tags,
+                            noteTagsMap = noteTagsMap,
                             onNoteClick = { viewModel.openEditNote(it) },
                             onTogglePin = { viewModel.toggleNotePin(it) },
                             onDeleteNote = { viewModel.deleteNote(it) },
-                            onReorderNotes = { viewModel.reorderNotes(it) }
+                            onReorderNotes = { viewModel.reorderNotes(it) },
+                            onAddNote = { tagIds -> viewModel.openCreateNote(tagIds) }
                         )
                     }
                     ScreenTab.TASKS -> {

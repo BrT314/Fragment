@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,15 +20,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -47,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Note
+import com.example.data.Tag
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.CardWhite
@@ -65,8 +76,14 @@ fun NotesScreen(
     onTogglePin: (Note) -> Unit,
     onDeleteNote: (Note) -> Unit = {},
     onReorderNotes: (List<Note>) -> Unit = {},
+    onAddNote: (List<Long>?) -> Unit = {},
+    tags: List<Tag> = emptyList(),
+    noteTagsMap: Map<Long, List<Tag>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
+    var viewMode by remember { mutableStateOf("all") } // "all" | "tags"
+    var selectedTagId by remember { mutableStateOf<Long?>(null) } // null = category list, -1L = untagged, or tag.id
+
     val pinnedNotes = remember(notes) { notes.filter { it.isPinned } }
     val otherNotes = remember(notes) { notes.filter { !it.isPinned } }
 
@@ -114,6 +131,17 @@ fun NotesScreen(
         onTogglePin(note)
     }
 
+    // Filtered notes for tag detail view
+    val filteredNotes = remember(notes, noteTagsMap, selectedTagId) {
+        when (selectedTagId) {
+            null -> emptyList()
+            -1L -> notes.filter { (noteTagsMap[it.id] ?: emptyList()).isEmpty() }
+            else -> notes.filter { (noteTagsMap[it.id] ?: emptyList()).any { tag -> tag.id == selectedTagId } }
+        }
+    }
+    val filteredPinned = remember(filteredNotes) { filteredNotes.filter { it.isPinned } }
+    val filteredOther = remember(filteredNotes) { filteredNotes.filter { !it.isPinned } }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -128,118 +156,349 @@ fun NotesScreen(
             contentPadding = PaddingValues(top = 28.dp, bottom = 100.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header
+            // Header with title and top-right action buttons
             item(key = "notes_header") {
-                Column(modifier = Modifier.padding(bottom = 12.dp)) {
-                    Text(
-                        text = "Notes",
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CharcoalPrimary,
-                        letterSpacing = (-0.6).sp,
-                        modifier = Modifier.testTag("notes_page_title")
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = if (notes.isEmpty()) "Quiet personal space" else "${notes.size} ${if (notes.size == 1) "fragment" else "fragments"}",
-                        fontSize = 14.sp,
-                        color = CharcoalSecondary,
-                        fontWeight = FontWeight.Normal
-                    )
-                }
-            }
-
-            // Empty state
-            if (notes.isEmpty()) {
-                item(key = "notes_empty") {
-                    EmptyNotesView()
-                }
-            } else {
-                // Pinned section
-                if (localPinnedNotes.isNotEmpty()) {
-                    item(key = "section_pinned_header") {
-                        Text(
-                            text = "Pinned",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = CharcoalSecondary,
-                            letterSpacing = 0.2.sp,
-                            modifier = Modifier
-                                .padding(top = 4.dp, bottom = 2.dp)
-                                .testTag("section_pinned_header")
-                        )
-                    }
-
-                    items(localPinnedNotes, key = { it.id }) { note ->
-                        ReorderableItem(
-                            state = reorderableLazyListState,
-                            key = note.id
-                        ) { isDragging ->
-                            val haptic = LocalHapticFeedback.current
-                            val interactionSource = remember { MutableInteractionSource() }
-                            val handleModifier = Modifier.longPressDraggableHandle(
-                                interactionSource = interactionSource,
-                                onDragStarted = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                },
-                                onDragStopped = {
-                                    onReorderNotes(localPinnedNotes + localOtherNotes)
-                                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        if (viewMode == "tags" && selectedTagId != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clickable { selectedTagId = null }
+                                    .padding(vertical = 4.dp)
+                                    .testTag("tag_detail_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back to tags",
+                                    tint = CharcoalSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Back to tags",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = CharcoalSecondary
+                                )
+                            }
+                            Text(
+                                text = if (selectedTagId == -1L) "Untagged" else "#${tags.find { it.id == selectedTagId }?.name ?: "Tag"}",
+                                fontSize = 34.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CharcoalPrimary,
+                                letterSpacing = (-0.6).sp,
+                                modifier = Modifier.testTag("notes_page_title")
                             )
-
-                            NoteCardItem(
-                                note = note,
-                                isDragging = isDragging,
-                                interactionSource = interactionSource,
-                                handleModifier = handleModifier,
-                                onNoteClick = onNoteClick,
-                                onTogglePin = handleTogglePin
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val count = filteredNotes.size
+                            Text(
+                                text = if (count == 0) "No fragments in this tag" else "$count ${if (count == 1) "fragment" else "fragments"}",
+                                fontSize = 14.sp,
+                                color = CharcoalSecondary,
+                                fontWeight = FontWeight.Normal
+                            )
+                        } else {
+                            Text(
+                                text = "Notes",
+                                fontSize = 34.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CharcoalPrimary,
+                                letterSpacing = (-0.6).sp,
+                                modifier = Modifier.testTag("notes_page_title")
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (viewMode == "tags") {
+                                    "${tags.size} ${if (tags.size == 1) "tag" else "tags"}"
+                                } else if (notes.isEmpty()) {
+                                    "Quiet personal space"
+                                } else {
+                                    "${notes.size} ${if (notes.size == 1) "fragment" else "fragments"}"
+                                },
+                                fontSize = 14.sp,
+                                color = CharcoalSecondary,
+                                fontWeight = FontWeight.Normal
                             )
                         }
                     }
-                }
 
-                // Other Notes section
-                if (localOtherNotes.isNotEmpty()) {
+                    // Top Right Actions: Tag View Switcher + Add Note Button
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        // Tag view mode toggle button - clearly visible on all mobile screens
+                        Surface(
+                            shape = CircleShape,
+                            color = if (viewMode == "tags") Color(0xFFFDF4E7) else CardWhite,
+                            border = BorderStroke(
+                                width = if (viewMode == "tags") 1.5.dp else 1.dp,
+                                color = if (viewMode == "tags") AmberAccent else CardBorder
+                            ),
+                            shadowElevation = 1.dp,
+                            modifier = Modifier
+                                .height(40.dp)
+                                .clickable {
+                                    viewMode = if (viewMode == "tags") "all" else "tags"
+                                    selectedTagId = null
+                                }
+                                .testTag("toggle_tag_view_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Sell,
+                                    contentDescription = "Toggle note browsing mode",
+                                    tint = if (viewMode == "tags") AmberAccent else CharcoalSecondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (viewMode == "tags") "全部" else "标签",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (viewMode == "tags") AmberAccent else CharcoalPrimary
+                                )
+                            }
+                        }
+
+                        // Add Note Button
+                        Surface(
+                            shape = CircleShape,
+                            color = AmberAccent,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clickable {
+                                    if (viewMode == "tags" && selectedTagId != null && selectedTagId != -1L) {
+                                        onAddNote(listOf(selectedTagId!!))
+                                    } else {
+                                        onAddNote(null)
+                                    }
+                                }
+                                .testTag("add_note_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Add note",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // VIEW MODE 1: All Notes Stream
+            if (viewMode == "all") {
+                if (notes.isEmpty()) {
+                    item(key = "notes_empty") {
+                        EmptyNotesView()
+                    }
+                } else {
+                    // Pinned section
                     if (localPinnedNotes.isNotEmpty()) {
-                        item(key = "section_other_notes_header") {
+                        item(key = "section_pinned_header") {
                             Text(
-                                text = "Other Notes",
+                                text = "Pinned",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = CharcoalSecondary,
                                 letterSpacing = 0.2.sp,
                                 modifier = Modifier
-                                    .padding(top = 8.dp, bottom = 2.dp)
-                                    .testTag("section_other_notes_header")
+                                    .padding(top = 4.dp, bottom = 2.dp)
+                                    .testTag("section_pinned_header")
+                            )
+                        }
+
+                        items(localPinnedNotes, key = { it.id }) { note ->
+                            ReorderableItem(
+                                state = reorderableLazyListState,
+                                key = note.id
+                            ) { isDragging ->
+                                val haptic = LocalHapticFeedback.current
+                                val interactionSource = remember { MutableInteractionSource() }
+                                val handleModifier = Modifier.longPressDraggableHandle(
+                                    interactionSource = interactionSource,
+                                    onDragStarted = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDragStopped = {
+                                        onReorderNotes(localPinnedNotes + localOtherNotes)
+                                    }
+                                )
+
+                                NoteCardItem(
+                                    note = note,
+                                    noteTags = noteTagsMap[note.id] ?: emptyList(),
+                                    isDragging = isDragging,
+                                    interactionSource = interactionSource,
+                                    handleModifier = handleModifier,
+                                    onNoteClick = onNoteClick,
+                                    onTogglePin = handleTogglePin
+                                )
+                            }
+                        }
+                    }
+
+                    // Other Notes section
+                    if (localOtherNotes.isNotEmpty()) {
+                        if (localPinnedNotes.isNotEmpty()) {
+                            item(key = "section_other_notes_header") {
+                                Text(
+                                    text = "Other Notes",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = CharcoalSecondary,
+                                    letterSpacing = 0.2.sp,
+                                    modifier = Modifier
+                                        .padding(top = 8.dp, bottom = 2.dp)
+                                        .testTag("section_other_notes_header")
+                                Ivory)
+                            }
+                        }
+
+                        items(localOtherNotes, key = { it.id }) { note ->
+                            ReorderableItem(
+                                state = reorderableLazyListState,
+                                key = note.id
+                            ) { isDragging ->
+                                val haptic = LocalHapticFeedback.current
+                                val interactionSource = remember { MutableInteractionSource() }
+                                val handleModifier = Modifier.longPressDraggableHandle(
+                                    interactionSource = interactionSource,
+                                    onDragStarted = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDragStopped = {
+                                        onReorderNotes(localPinnedNotes + localOtherNotes)
+                                    }
+                                )
+
+                                NoteCardItem(
+                                    note = note,
+                                    noteTags = noteTagsMap[note.id] ?: emptyList(),
+                                    isDragging = isDragging,
+                                    interactionSource = interactionSource,
+                                    handleModifier = handleModifier,
+                                    onNoteClick = onNoteClick,
+                                    onTogglePin = handleTogglePin
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // VIEW MODE 2: Tag Category List (selectedTagId == null)
+            if (viewMode == "tags" && selectedTagId == null) {
+                val untaggedCount = remember(notes, noteTagsMap) {
+                    notes.count { (noteTagsMap[it.id] ?: emptyList()).isEmpty() }
+                }
+
+                // Untagged folder card
+                item(key = "tag_folder_untagged") {
+                    TagCategoryCard(
+                        title = "Untagged",
+                        count = untaggedCount,
+                        isUntagged = true,
+                        onClick = { selectedTagId = -1L }
+                    )
+                }
+
+                // User tags list
+                items(tags, key = { "tag_folder_${it.id}" }) { tag ->
+                    val tagCount = notes.count { (noteTagsMap[it.id] ?: emptyList()).any { t -> t.id == tag.id } }
+                    TagCategoryCard(
+                        title = tag.name,
+                        count = tagCount,
+                        isUntagged = false,
+                        onClick = { selectedTagId = tag.id }
+                    )
+                }
+            }
+
+            // VIEW MODE 3: Tag Detail View (selectedTagId != null)
+            if (viewMode == "tags" && selectedTagId != null) {
+                if (filteredNotes.isEmpty()) {
+                    item(key = "tag_notes_empty") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "No fragments in this tag yet",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = CharcoalPrimary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Tap the plus button above to capture a note under this tag.",
+                                fontSize = 13.sp,
+                                color = CharcoalSecondary
+                            )
+                        }
+                    }
+                } else {
+                    if (filteredPinned.isNotEmpty()) {
+                        item(key = "tag_filtered_pinned_header") {
+                            Text(
+                                text = "Pinned",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CharcoalSecondary,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                            )
+                        }
+                        items(filteredPinned, key = { "tag_pin_${it.id}" }) { note ->
+                            NoteCardItem(
+                                note = note,
+                                noteTags = noteTagsMap[note.id] ?: emptyList(),
+                                isDragging = false,
+                                interactionSource = remember { MutableInteractionSource() },
+                                handleModifier = Modifier,
+                                onNoteClick = onNoteClick,
+                                onTogglePin = handleTogglePin
                             )
                         }
                     }
 
-                    items(localOtherNotes, key = { it.id }) { note ->
-                        ReorderableItem(
-                            state = reorderableLazyListState,
-                            key = note.id
-                        ) { isDragging ->
-                            val haptic = LocalHapticFeedback.current
-                            val interactionSource = remember { MutableInteractionSource() }
-                            val handleModifier = Modifier.longPressDraggableHandle(
-                                interactionSource = interactionSource,
-                                onDragStarted = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                },
-                                onDragStopped = {
-                                    onReorderNotes(localPinnedNotes + localOtherNotes)
-                                }
-                            )
-
+                    if (filteredOther.isNotEmpty()) {
+                        if (filteredPinned.isNotEmpty()) {
+                            item(key = "tag_filtered_other_header") {
+                                Text(
+                                    text = "Other Notes",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = CharcoalSecondary,
+                                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                                )
+                            }
+                        }
+                        items(filteredOther, key = { "tag_other_${it.id}" }) { note ->
                             NoteCardItem(
                                 note = note,
-                                isDragging = isDragging,
-                                interactionSource = interactionSource,
-                                handleModifier = handleModifier,
+                                noteTags = noteTagsMap[note.id] ?: emptyList(),
+                                isDragging = false,
+                                interactionSource = remember { MutableInteractionSource() },
+                                handleModifier = Modifier,
                                 onNoteClick = onNoteClick,
                                 onTogglePin = handleTogglePin
                             )
@@ -252,8 +511,89 @@ fun NotesScreen(
 }
 
 @Composable
+private fun TagCategoryCard(
+    title: String,
+    count: Int,
+    isUntagged: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = CardWhite,
+        border = BorderStroke(1.dp, CardBorder),
+        shadowElevation = 0.5.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 15.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isUntagged) Color(0xFFF7F5F0) else Color(0xFFFDF4E7),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isUntagged) Icons.Default.Folder else Icons.Default.Sell,
+                            contentDescription = null,
+                            tint = if (isUntagged) CharcoalSecondary else AmberAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!isUntagged) {
+                            Text(
+                                text = "#",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberAccent
+                            )
+                        }
+                        Text(
+                            text = title,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CharcoalPrimary
+                        )
+                    }
+                    Text(
+                        text = "$count ${if (count == 1) "fragment" else "fragments"}",
+                        fontSize = 12.sp,
+                        color = CharcoalSecondary
+                    )
+                }
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = CharcoalTertiary.copy(alpha = 0.7f),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun NoteCardItem(
     note: Note,
+    noteTags: List<Tag>,
     isDragging: Boolean,
     interactionSource: MutableInteractionSource,
     handleModifier: Modifier,
@@ -298,13 +638,14 @@ private fun NoteCardItem(
             .padding(horizontal = 18.dp, vertical = 16.dp)
             .testTag("note_card_${note.id}")
     ) {
-        NoteCardContent(note = note, onTogglePin = onTogglePin)
+        NoteCardContent(note = note, noteTags = noteTags, onTogglePin = onTogglePin)
     }
 }
 
 @Composable
 private fun NoteCardContent(
     note: Note,
+    noteTags: List<Tag>,
     onTogglePin: (Note) -> Unit
 ) {
     val hasTitle = note.title.isNotBlank() && note.title != "Untitled"
@@ -406,6 +747,42 @@ private fun NoteCardContent(
             }
         }
 
+        // Tags row on note card
+        if (noteTags.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                noteTags.forEach { tag ->
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFFF7F6F2),
+                        border = BorderStroke(1.dp, CardBorder)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "#",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberAccent
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                text = tag.name,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = CharcoalSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
 
         Text(
@@ -422,7 +799,7 @@ private fun EmptyNotesView() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 80.dp),
+            .padding(vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -436,7 +813,7 @@ private fun EmptyNotesView() {
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Long-press Notes below to capture your first thought.",
+            text = "Tap the plus button above or long-press Notes to capture your first thought.",
             fontSize = 14.sp,
             color = CharcoalSecondary
         )

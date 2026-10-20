@@ -3,7 +3,6 @@ import { Pin, Plus, Tag as TagIcon, ArrowLeft, ChevronRight, Folder } from 'luci
 import { Note } from '../types';
 import { DateUtils } from '../utils/dateUtils';
 import { useFragments } from '../context/FragmentsContext';
-import { AppIconShowcaseModal } from '../components/AppIconShowcaseModal';
 
 interface NotesScreenProps {
   notes: Note[];
@@ -25,7 +24,6 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
   const [viewMode, setViewMode] = useState<'all' | 'tags'>('all');
   const [selectedTagId, setSelectedTagId] = useState<string | 'untagged' | null>(null);
   const [draggedId, setDraggedId] = useState<number | null>(null);
-  const [isIconModalOpen, setIsIconModalOpen] = useState(false);
 
   // Notes segregation for default 'all' view
   const pinnedNotes = notes.filter(n => n.isPinned);
@@ -156,34 +154,23 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
           )}
         </div>
 
-        {/* Action Buttons: App Icon + Tag Toggle + Add Note */}
+        {/* Action Buttons: Tag Mode Toggle + Add Note */}
         <div className="flex items-center gap-2 shrink-0 pt-0.5">
-          {/* App Icon preview & inspector button */}
-          <button
-            type="button"
-            onClick={() => setIsIconModalOpen(true)}
-            data-testid="app_icon_button"
-            className="w-10 h-10 rounded-full flex items-center justify-center p-1 bg-white border border-[#EAE7E1] hover:border-[#D4CFC6] shadow-2xs hover:scale-105 active:scale-95 transition-all cursor-pointer group"
-            title="查看与导出重构 App 图标"
-            aria-label="查看与导出重构 App 图标"
-          >
-            <img src="/app-icon.svg" alt="App Icon" className="w-full h-full object-contain rounded-lg" />
-          </button>
-
-          {/* Tag view toggle button */}
+          {/* Tag view toggle button - clearly styled and visible on all screen sizes */}
           <button
             type="button"
             onClick={handleToggleTagView}
             data-testid="toggle_tag_view_button"
-            className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
+            className={`h-10 px-3.5 rounded-full flex items-center gap-1.5 transition-all duration-200 active:scale-95 cursor-pointer shadow-2xs text-xs font-semibold shrink-0 ${
               viewMode === 'tags'
-                ? 'bg-[#FDF4E7] text-[#F09F33] border-1.5 border-[#F09F33] shadow-2xs font-semibold'
-                : 'bg-white text-[#75716B] border border-[#EAE7E1] hover:text-[#1E1D1B] hover:border-[#D4CFC6] shadow-2xs'
+                ? 'bg-[#FDF4E7] text-[#C77A1A] border-1.5 border-[#F09F33] ring-1 ring-[#F09F33]/20'
+                : 'bg-white text-[#57534E] hover:text-[#1E1D1B] border border-[#E7E4DC] hover:border-[#D4CFC6]'
             }`}
-            title={viewMode === 'tags' ? 'Switch to all notes' : 'Browse by tags'}
-            aria-label={viewMode === 'tags' ? 'Switch to all notes' : 'Browse by tags'}
+            title={viewMode === 'tags' ? '切换为全部笔记' : '按标签分类浏览'}
+            aria-label={viewMode === 'tags' ? '切换为全部笔记' : '按标签分类浏览'}
           >
-            <TagIcon className={`w-4 h-4 transition-transform ${viewMode === 'tags' ? 'fill-current/20 scale-105' : ''}`} />
+            <TagIcon className={`w-3.5 h-3.5 ${viewMode === 'tags' ? 'text-[#F09F33] fill-[#F09F33]/20' : 'text-[#75716B]'}`} />
+            <span>{viewMode === 'tags' ? '全部' : '标签'}</span>
           </button>
 
           {/* Add Note Button */}
@@ -197,7 +184,7 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
               }
             }}
             data-testid="add_note_button"
-            className="w-10 h-10 rounded-full bg-[#F09F33] hover:bg-[#C77A1A] text-white flex items-center justify-center shadow-xs active:scale-95 transition-all cursor-pointer"
+            className="w-10 h-10 rounded-full bg-[#F09F33] hover:bg-[#C77A1A] text-white flex items-center justify-center shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
             title={viewMode === 'tags' && selectedTagId && selectedTagId !== 'untagged' ? `Capture thought in #${selectedTag?.name}` : 'Capture thought'}
             aria-label="Capture thought"
           >
@@ -470,11 +457,6 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
         </div>
       )}
 
-      {/* App Icon Showcase & Export Modal */}
-      <AppIconShowcaseModal
-        isOpen={isIconModalOpen}
-        onClose={() => setIsIconModalOpen(false)}
-      />
     </div>
   );
 };

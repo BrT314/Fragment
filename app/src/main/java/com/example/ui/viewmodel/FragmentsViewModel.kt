@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
 import com.example.data.FragmentsRepository
 import com.example.data.Note
+import com.example.data.NoteTagCrossRef
 import com.example.data.ReminderOccurrence
 import com.example.data.Tag
 import com.example.data.Task
@@ -43,6 +44,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
     val notes: StateFlow<List<Note>>
     val tasks: StateFlow<List<Task>>
     val tags: StateFlow<List<Tag>>
+    val noteCrossRefs: StateFlow<List<NoteTagCrossRef>>
 
     private val _currentTab = MutableStateFlow(ScreenTab.NOTES)
     val currentTab: StateFlow<ScreenTab> = _currentTab.asStateFlow()
@@ -70,6 +72,12 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         )
 
         tags = repository.allTags.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+        noteCrossRefs = repository.allCrossRefs.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
@@ -149,8 +157,12 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     // Notes Actions
-    fun openCreateNote() {
-        _noteEditorState.value = NoteEditorState(isOpen = true, note = null, tagIds = emptyList())
+    fun openCreateNote(initialTagIds: List<Long>? = null) {
+        _noteEditorState.value = NoteEditorState(
+            isOpen = true,
+            note = null,
+            tagIds = initialTagIds ?: emptyList()
+        )
     }
 
     fun openEditNote(note: Note) {

@@ -90,7 +90,7 @@ fun ReminderHealthBanner(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (!health.notificationsEnabled) {
                     Text(
-                        text = "• Notifications are turned off for Fragments",
+                        text = "• Notifications are turned off for Fragment",
                         fontSize = 12.sp,
                         color = CharcoalSecondary,
                         lineHeight = 16.sp
@@ -219,10 +219,10 @@ fun ReminderReliabilityNotice(
     if (!health.needsAttention) return
 
     val message = when {
-        !health.notificationsEnabled -> "Notifications are off for Fragments - tap to enable them."
+        !health.notificationsEnabled -> "Notifications are off for Fragment - tap to enable them."
         health.channelBlocked -> "The Task Reminders channel is muted - tap to unmute it."
         !health.exactAlarmsAllowed -> "Exact alarms are blocked - the alert may be delayed by minutes."
-        else -> "Battery optimisation may delay this reminder - tap to exempt Fragments."
+        else -> "Battery optimisation may delay this reminder - tap to exempt Fragment."
     }
 
     Surface(
@@ -358,7 +358,7 @@ fun ReminderHealthDialog(
                 // End-to-end check: the app knows the task, but is the OS actually holding an alarm?
                 if (health.tracksSystemAlarms && nextReminderAt != null && health.systemAlarmArmedAt == null) {
                     Text(
-                        text = "Android is not holding any alarm for Fragments. Open App settings and check that " +
+                        text = "Android is not holding any alarm for Fragment. Open App settings and check that " +
                             "alarms are allowed, then reopen this screen.",
                         fontSize = 11.sp,
                         color = AmberAccentDark,
@@ -375,7 +375,7 @@ fun ReminderHealthDialog(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "On Xiaomi, Huawei, OPPO, vivo and Samsung also enable Autostart / \"Unrestricted\" for Fragments.",
+                        text = "On Xiaomi, Huawei, OPPO, vivo and Samsung also enable Autostart / \"Unrestricted\" for Fragment.",
                         fontSize = 11.sp,
                         color = CharcoalTertiary,
                         lineHeight = 15.sp,

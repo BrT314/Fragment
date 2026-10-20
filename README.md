@@ -1,4 +1,4 @@
-# Fragments
+# Fragment
 
 A minimal personal app for capturing thoughts and managing simple tasks.
 

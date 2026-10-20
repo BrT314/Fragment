@@ -171,9 +171,9 @@ export const FragmentsProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const result = await Notification.requestPermission();
         refreshReminderHealth();
         if (result === 'granted') {
-          new Notification('Fragments Reminders Enabled', {
+          new Notification('Fragment Reminders Enabled', {
             body: 'You will receive reminders for scheduled tasks.',
-            icon: '/fragments_icon.jpg'
+            icon: '/app-icon.svg'
           });
         }
       } catch {

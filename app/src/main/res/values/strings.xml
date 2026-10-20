@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Fragments</string>
+    <string name="app_name">Fragment</string>
     <string name="time_picker_cancel">Cancel</string>
     <string name="time_picker_title">Set Reminder</string>
     <string name="time_picker_save">Save</string>
