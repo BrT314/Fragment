@@ -7,7 +7,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,7 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
@@ -38,7 +35,6 @@ import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,6 +63,7 @@ import com.example.data.BackupPayload
 import com.example.data.Note
 import com.example.data.Tag
 import com.example.data.Task
+import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.CharcoalPrimary
 import com.example.ui.theme.CharcoalSecondary
 import com.example.ui.theme.CharcoalTertiary
@@ -91,16 +88,11 @@ fun DataScreen(
     tags: List<Tag>,
     tasks: List<Task>,
     onRestoreBackup: (BackupPayload, (Boolean) -> Unit) -> Unit,
-    onBack: () -> Unit = {},
     noteTagsMap: Map<Long, List<Tag>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-
-    // The back arrow (and the system back gesture) return to the notes list
-    // instead of dropping the user on the launcher.
-    BackHandler { onBack() }
 
     var exportFormat by remember { mutableStateOf("md") } // "md" or "txt"
     var isExporting by remember { mutableStateOf(false) }
@@ -176,26 +168,8 @@ fun DataScreen(
             .background(WarmBackground)
             .statusBarsPadding()
             .testTag("data_screen"),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 32.dp)
     ) {
-        // Back arrow
-        item {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .offset(x = (-10).dp)
-                    .size(44.dp)
-                    .testTag("data_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = CharcoalPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-
         // Title + subtitle
         item {
             Text(
@@ -209,9 +183,9 @@ fun DataScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Keep your notes safe. Back up anytime, restore when needed.",
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 color = CharcoalSecondary,
-                lineHeight = 20.sp
+                lineHeight = 21.sp
             )
         }
 
@@ -256,8 +230,8 @@ fun DataScreen(
 
                 Text(
                     text = "File Format",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Normal,
                     color = CharcoalSecondary
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -287,8 +261,8 @@ fun DataScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
-                        .clip(RoundedCornerShape(27.dp))
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(28.dp))
                         .background(if (canExport) CocoaBrown else CocoaBrown.copy(alpha = 0.4f))
                         .clickable(enabled = canExport) {
                             coroutineScope.launch {
@@ -329,12 +303,12 @@ fun DataScreen(
                         imageVector = Icons.Outlined.Download,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = if (isExporting) "Generating Archive..." else "Export ZIP",
-                        fontSize = 16.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
                     )
@@ -381,7 +355,7 @@ fun DataScreen(
                     .clickable(enabled = !isParsing && !isRestoring) {
                         filePicker.launch(arrayOf("*/*"))
                     }
-                    .padding(vertical = 30.dp)
+                    .padding(vertical = 34.dp)
                     .testTag("choose_backup_file"),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -389,19 +363,19 @@ fun DataScreen(
                     imageVector = Icons.Outlined.UploadFile,
                     contentDescription = null,
                     tint = CharcoalSecondary,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(30.dp)
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = if (isParsing) "Reading file..." else "Choose backup file",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Normal,
                     color = CharcoalPrimary
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = ".zip  ·  .md  ·  .txt",
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     color = CharcoalSecondary
                 )
             }
@@ -426,8 +400,8 @@ fun DataScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
-                        .clip(RoundedCornerShape(27.dp))
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(28.dp))
                         .background(if (isRestoring) CocoaBrown.copy(alpha = 0.4f) else CocoaBrown)
                         .clickable(enabled = !isRestoring) { showRestoreDialog = true }
                         .testTag("restore_data_button"),
@@ -438,12 +412,12 @@ fun DataScreen(
                         imageVector = Icons.Outlined.UploadFile,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = if (isRestoring) "Restoring..." else "Restore Data",
-                        fontSize = 16.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
                     )
@@ -497,7 +471,7 @@ private fun StatColumn(label: String, value: String, modifier: Modifier = Modifi
     Column(modifier = modifier.padding(horizontal = 4.dp)) {
         Text(
             text = value,
-            fontSize = 30.sp,
+            fontSize = 32.sp,
             fontWeight = FontWeight.Bold,
             color = CharcoalPrimary,
             letterSpacing = (-0.5).sp
@@ -505,7 +479,7 @@ private fun StatColumn(label: String, value: String, modifier: Modifier = Modifi
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = label.uppercase(),
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = CharcoalSecondary,
             letterSpacing = 0.6.sp
@@ -530,25 +504,25 @@ private fun SectionHeading(icon: ImageVector, title: String, subtitle: String) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = CocoaBrown,
+            tint = AmberAccent,
             modifier = Modifier
                 .padding(top = 2.dp)
-                .size(26.dp)
+                .size(28.dp)
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 20.sp,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 color = CharcoalPrimary
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = subtitle,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 color = CharcoalSecondary,
-                lineHeight = 20.sp
+                lineHeight = 22.sp
             )
         }
     }
@@ -563,23 +537,23 @@ private fun FormatPill(
 ) {
     Row(
         modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(if (isSelected) CocoaBrown else Color(0xFFF3F0EA))
+            .height(54.dp)
+            .clip(RoundedCornerShape(27.dp))
+            .background(if (isSelected) CocoaBrown else Color(0xFFF6F3EE))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = Icons.Outlined.Description,
             contentDescription = null,
             tint = if (isSelected) Color.White else CharcoalSecondary,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(20.dp)
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = title,
-            fontSize = 14.sp,
+            fontSize = 16.sp,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (isSelected) Color.White else CharcoalPrimary,
             maxLines = 1
@@ -590,7 +564,7 @@ private fun FormatPill(
                 imageVector = Icons.Filled.Check,
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }
