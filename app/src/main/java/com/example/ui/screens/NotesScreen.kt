@@ -299,7 +299,7 @@ fun NotesScreen(
                                     contentDescription = "About Fragment",
                                     tint = CharcoalPrimary,
                                     modifier = Modifier
-                                        .size(width = 26.dp, height = 28.dp)
+                                        .size(width = 29.dp, height = 28.dp)
                                         .clickable { showAboutDialog = true }
                                         .testTag("about_button")
                                 )
@@ -671,7 +671,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
                     painter = painterResource(R.drawable.ic_fragment_mark),
                     contentDescription = null,
                     tint = CharcoalPrimary,
-                    modifier = Modifier.size(width = 68.dp, height = 74.dp)
+                    modifier = Modifier.size(width = 76.dp, height = 74.dp)
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))
@@ -682,14 +682,6 @@ private fun AboutDialog(onDismiss: () -> Unit) {
                     fontWeight = FontWeight.Bold,
                     color = CharcoalPrimary,
                     letterSpacing = (-0.3).sp
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "FRAGMENTS",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CharcoalTertiary,
-                    letterSpacing = 3.sp
                 )
 
                 Spacer(modifier = Modifier.height(26.dp))
