@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -41,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +84,16 @@ fun NotesScreen(
     var viewMode by remember { mutableStateOf("all") } // "all" | "tags"
     var selectedTagId by remember { mutableStateOf<Long?>(null) } // null = category list, -1L = untagged, or tag.id
 
+    // Back inside the tag browser walks one level up instead of leaving the app:
+    // tag detail -> tag folders -> the full note stream.
+    BackHandler(enabled = viewMode == "tags" || selectedTagId != null) {
+        if (selectedTagId != null) {
+            selectedTagId = null
+        } else {
+            viewMode = "all"
+        }
+    }
+
     val pinnedNotes = remember(notes) { notes.filter { it.isPinned } }
     val otherNotes = remember(notes) { notes.filter { !it.isPinned } }
 
@@ -89,7 +101,48 @@ fun NotesScreen(
     var localOtherNotes by remember { mutableStateOf(otherNotes) }
     val lazyListState = rememberLazyListState()
 
+    // Filtered notes for tag detail view
+    val filteredNotes = remember(notes, noteTagsMap, selectedTagId) {
+        when (selectedTagId) {
+            null -> emptyList()
+            -1L -> notes.filter { (noteTagsMap[it.id] ?: emptyList()).isEmpty() }
+            else -> notes.filter { (noteTagsMap[it.id] ?: emptyList()).any { tag -> tag.id == selectedTagId } }
+        }
+    }
+    val filteredPinned = remember(filteredNotes) { filteredNotes.filter { it.isPinned } }
+    val filteredOther = remember(filteredNotes) { filteredNotes.filter { !it.isPinned } }
+
+    // The tag detail view keeps its own copies so a card follows the finger before
+    // the database round-trip lands, exactly like the main stream does. Keyed on
+    // the open tag so switching folders never flashes the previous folder's notes.
+    var localFilteredPinned by remember(selectedTagId) { mutableStateOf(filteredPinned) }
+    var localFilteredOther by remember(selectedTagId) { mutableStateOf(filteredOther) }
+
+    // The reorder callback below is remembered once, so it has to read the latest
+    // note list through a state holder instead of capturing the first value.
+    val currentNotes by rememberUpdatedState(notes)
+
     val reorderableLazyListState = rememberReorderableLazyListState(lazyListState) { from, to ->
+        if (viewMode == "tags" && selectedTagId != null) {
+            val fromFilteredPinned = localFilteredPinned.indexOfFirst { it.id == from.key }
+            val toFilteredPinned = localFilteredPinned.indexOfFirst { it.id == to.key }
+            if (fromFilteredPinned != -1 && toFilteredPinned != -1 && fromFilteredPinned != toFilteredPinned) {
+                localFilteredPinned = localFilteredPinned.toMutableList().apply {
+                    add(toFilteredPinned, removeAt(fromFilteredPinned))
+                }
+                return@rememberReorderableLazyListState
+            }
+
+            val fromFilteredOther = localFilteredOther.indexOfFirst { it.id == from.key }
+            val toFilteredOther = localFilteredOther.indexOfFirst { it.id == to.key }
+            if (fromFilteredOther != -1 && toFilteredOther != -1 && fromFilteredOther != toFilteredOther) {
+                localFilteredOther = localFilteredOther.toMutableList().apply {
+                    add(toFilteredOther, removeAt(fromFilteredOther))
+                }
+            }
+            return@rememberReorderableLazyListState
+        }
+
         val fromPinnedIndex = localPinnedNotes.indexOfFirst { it.id == from.key }
         val toPinnedIndex = localPinnedNotes.indexOfFirst { it.id == to.key }
         if (fromPinnedIndex != -1 && toPinnedIndex != -1 && fromPinnedIndex != toPinnedIndex) {
@@ -116,6 +169,13 @@ fun NotesScreen(
         }
     }
 
+    LaunchedEffect(filteredPinned, filteredOther) {
+        if (!reorderableLazyListState.isAnyItemDragging) {
+            localFilteredPinned = filteredPinned
+            localFilteredOther = filteredOther
+        }
+    }
+
     val handleTogglePin: (Note) -> Unit = { note ->
         if (!note.isPinned) {
             val target = note.copy(isPinned = true)
@@ -128,17 +188,6 @@ fun NotesScreen(
         }
         onTogglePin(note)
     }
-
-    // Filtered notes for tag detail view
-    val filteredNotes = remember(notes, noteTagsMap, selectedTagId) {
-        when (selectedTagId) {
-            null -> emptyList()
-            -1L -> notes.filter { (noteTagsMap[it.id] ?: emptyList()).isEmpty() }
-            else -> notes.filter { (noteTagsMap[it.id] ?: emptyList()).any { tag -> tag.id == selectedTagId } }
-        }
-    }
-    val filteredPinned = remember(filteredNotes) { filteredNotes.filter { it.isPinned } }
-    val filteredOther = remember(filteredNotes) { filteredNotes.filter { !it.isPinned } }
 
     Box(
         modifier = modifier
@@ -407,7 +456,7 @@ fun NotesScreen(
                         }
                     }
                 } else {
-                    if (filteredPinned.isNotEmpty()) {
+                    if (localFilteredPinned.isNotEmpty()) {
                         item(key = "tag_filtered_pinned_header") {
                             Text(
                                 text = "Pinned",
@@ -417,21 +466,40 @@ fun NotesScreen(
                                 modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
                             )
                         }
-                        items(filteredPinned, key = { "tag_pin_${it.id}" }) { note ->
-                            NoteCardItem(
-                                note = note,
-                                noteTags = noteTagsMap[note.id] ?: emptyList(),
-                                isDragging = false,
-                                interactionSource = remember { MutableInteractionSource() },
-                                handleModifier = Modifier,
-                                onNoteClick = onNoteClick,
-                                onTogglePin = handleTogglePin
-                            )
+                        items(localFilteredPinned, key = { it.id }) { note ->
+                            ReorderableItem(
+                                state = reorderableLazyListState,
+                                key = note.id
+                            ) { isDragging ->
+                                val haptic = LocalHapticFeedback.current
+                                val interactionSource = remember { MutableInteractionSource() }
+                                val handleModifier = Modifier.longPressDraggableHandle(
+                                    interactionSource = interactionSource,
+                                    onDragStarted = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDragStopped = {
+                                        onReorderNotes(
+                                            mergeTagOrder(currentNotes, localFilteredPinned + localFilteredOther)
+                                        )
+                                    }
+                                )
+
+                                NoteCardItem(
+                                    note = note,
+                                    noteTags = noteTagsMap[note.id] ?: emptyList(),
+                                    isDragging = isDragging,
+                                    interactionSource = interactionSource,
+                                    handleModifier = handleModifier,
+                                    onNoteClick = onNoteClick,
+                                    onTogglePin = handleTogglePin
+                                )
+                            }
                         }
                     }
 
-                    if (filteredOther.isNotEmpty()) {
-                        if (filteredPinned.isNotEmpty()) {
+                    if (localFilteredOther.isNotEmpty()) {
+                        if (localFilteredPinned.isNotEmpty()) {
                             item(key = "tag_filtered_other_header") {
                                 Text(
                                     text = "Other Notes",
@@ -442,22 +510,75 @@ fun NotesScreen(
                                 )
                             }
                         }
-                        items(filteredOther, key = { "tag_other_${it.id}" }) { note ->
-                            NoteCardItem(
-                                note = note,
-                                noteTags = noteTagsMap[note.id] ?: emptyList(),
-                                isDragging = false,
-                                interactionSource = remember { MutableInteractionSource() },
-                                handleModifier = Modifier,
-                                onNoteClick = onNoteClick,
-                                onTogglePin = handleTogglePin
-                            )
+                        items(localFilteredOther, key = { it.id }) { note ->
+                            ReorderableItem(
+                                state = reorderableLazyListState,
+                                key = note.id
+                            ) { isDragging ->
+                                val haptic = LocalHapticFeedback.current
+                                val interactionSource = remember { MutableInteractionSource() }
+                                val handleModifier = Modifier.longPressDraggableHandle(
+                                    interactionSource = interactionSource,
+                                    onDragStarted = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDragStopped = {
+                                        onReorderNotes(
+                                            mergeTagOrder(currentNotes, localFilteredPinned + localFilteredOther)
+                                        )
+                                    }
+                                )
+
+                                NoteCardItem(
+                                    note = note,
+                                    noteTags = noteTagsMap[note.id] ?: emptyList(),
+                                    isDragging = isDragging,
+                                    interactionSource = interactionSource,
+                                    handleModifier = handleModifier,
+                                    onNoteClick = onNoteClick,
+                                    onTogglePin = handleTogglePin
+                                )
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * Re-seats a reordered subset (one tag folder) back into the global note order,
+ * leaving every note outside the subset at the position it already had.
+ *
+ * [com.example.data.FragmentsRepository.updateNotesOrder] re-indexes exactly the
+ * list it receives, so handing it only the tag's notes would make the rest of the
+ * notebook collide with them; merging first keeps the global ordering intact.
+ */
+private fun mergeTagOrder(global: List<Note>, reorderedSubset: List<Note>): List<Note> {
+    if (global.isEmpty() || reorderedSubset.isEmpty()) return global
+
+    val subsetIds = reorderedSubset.mapTo(HashSet()) { it.id }
+    val slotIndices = HashSet<Int>()
+    global.forEachIndexed { index, note ->
+        if (note.id in subsetIds) slotIndices.add(index)
+    }
+    if (slotIndices.size != reorderedSubset.size) return global
+
+    val remaining = global.filterNot { it.id in subsetIds }
+    if (remaining.size + reorderedSubset.size != global.size) return global
+
+    val merged = ArrayList<Note>(global.size)
+    var subsetIndex = 0
+    var remainingIndex = 0
+    for (index in global.indices) {
+        if (index in slotIndices) {
+            merged.add(reorderedSubset[subsetIndex++])
+        } else {
+            merged.add(remaining[remainingIndex++])
+        }
+    }
+    return merged
 }
 
 @Composable
