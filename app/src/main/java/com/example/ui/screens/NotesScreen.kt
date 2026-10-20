@@ -405,9 +405,7 @@ fun NotesScreen(
 
             // VIEW MODE 2: Tag Category List (selectedTagId == null)
             if (viewMode == "tags" && selectedTagId == null) {
-                val untaggedCount = remember(notes, noteTagsMap) {
-                    notes.count { (noteTagsMap[it.id] ?: emptyList()).isEmpty() }
-                }
+                val untaggedCount = notes.count { (noteTagsMap[it.id] ?: emptyList()).isEmpty() }
 
                 // Untagged folder card
                 item(key = "tag_folder_untagged") {
