@@ -110,4 +110,59 @@ class FragmentsRepository(
         }
         taskDao.updateTask(updated)
     }
+
+    /**
+     * Applies a parsed backup file.
+     *
+     * Archives replace the notebook and, when the file carries task data, the
+     * task list as well. A lone document (a single .md or .txt) is appended as
+     * one note instead, so choosing a single file never wipes the notebook.
+     */
+    suspend fun restoreBackup(payload: BackupPayload) {
+        if (!payload.replaceAll) {
+            val single = payload.notes.firstOrNull() ?: return
+            val noteId = noteDao.insertNote(single.note.copy(id = 0))
+            if (noteId > 0L) {
+                val ids = single.tagNames.map { getOrCreateTag(it).id }.filter { it > 0L }
+                setNoteTags(noteId, ids)
+            }
+            return
+        }
+
+        tagDao.deleteAllCrossRefs()
+        noteDao.deleteAllNotes()
+        tagDao.deleteAllTags()
+        if (payload.tasks != null) {
+            taskDao.deleteAllTasks()
+        }
+
+        // Tags keep their original ids so note/tag links stay intact.
+        val tagIdsByName = mutableMapOf<String, Long>()
+        payload.tags.forEach { tag ->
+            val inserted = tagDao.insertTag(tag)
+            val id = if (inserted > 0L) inserted else tagDao.getTagByNameIgnoreCase(tag.name)?.id ?: 0L
+            if (id > 0L) tagIdsByName[tag.name.lowercase()] = id
+        }
+
+        payload.notes.forEach { restored ->
+            val noteId = noteDao.insertNote(restored.note)
+            if (noteId <= 0L) return@forEach
+
+            val ids = restored.tagNames.mapNotNull { name ->
+                val key = name.lowercase()
+                val known = tagIdsByName[key]
+                if (known != null) {
+                    known
+                } else {
+                    val created = getOrCreateTag(name)
+                    if (created.id > 0L) tagIdsByName[key] = created.id
+                    created.id
+                }
+            }.filter { it > 0L }
+
+            setNoteTags(noteId, ids)
+        }
+
+        payload.tasks?.forEach { task -> taskDao.insertTask(task) }
+    }
 }

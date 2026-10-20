@@ -5,7 +5,10 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,9 +31,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,8 +53,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.BackupArchive
+import com.example.data.BackupPayload
 import com.example.data.Note
 import com.example.data.Tag
+import com.example.data.Task
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.CardWhite
@@ -73,6 +83,8 @@ import java.util.zip.ZipOutputStream
 fun DataScreen(
     notes: List<Note>,
     tags: List<Tag>,
+    tasks: List<Task>,
+    onRestoreBackup: (BackupPayload, (Boolean) -> Unit) -> Unit,
     noteTagsMap: Map<Long, List<Tag>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
@@ -83,6 +95,65 @@ fun DataScreen(
     var isExporting by remember { mutableStateOf(false) }
     var exportSuccessMessage by remember { mutableStateOf<String?>(null) }
     var exportFailed by remember { mutableStateOf(false) }
+
+    var importPayload by remember { mutableStateOf<BackupPayload?>(null) }
+    var importStatus by remember { mutableStateOf<String?>(null) }
+    var importFailed by remember { mutableStateOf(false) }
+    var isParsing by remember { mutableStateOf(false) }
+    var isRestoring by remember { mutableStateOf(false) }
+    var showRestoreDialog by remember { mutableStateOf(false) }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coroutineScope.launch {
+            isParsing = true
+            importStatus = null
+            val displayName = context.displayNameFor(uri)
+            val payload = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BackupArchive.parse(stream.readBytes(), displayName)
+                    }
+                }.getOrNull()
+            }
+            isParsing = false
+            if (payload == null) {
+                importPayload = null
+                importFailed = true
+                val message = "Could not read that file. Choose a Fragment backup (.zip, .md or .txt)."
+                importStatus = message
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            } else {
+                importPayload = payload
+                importFailed = false
+                importStatus = null
+            }
+        }
+    }
+
+    val runRestore: () -> Unit = {
+        val payload = importPayload
+        if (payload != null) {
+            isRestoring = true
+            importStatus = null
+            onRestoreBackup(payload) { restored ->
+                isRestoring = false
+                importFailed = !restored
+                val message = if (restored) {
+                    buildString {
+                        append("Restored ${payload.noteCount} notes")
+                        if (payload.tagCount > 0) append(", ${payload.tagCount} tags")
+                        if (payload.hasTasks) append(", ${payload.taskCount} tasks")
+                    }
+                } else {
+                    "Restore failed - your data was not changed."
+                }
+                importStatus = message
+                if (restored) importPayload = null
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     val untaggedNotesCount = remember(notes, noteTagsMap) {
         notes.count { note -> noteTagsMap[note.id].isNullOrEmpty() }
@@ -222,6 +293,8 @@ fun DataScreen(
                                     val outcome = exportArchive(
                                         context = context,
                                         notes = notes,
+                                        tags = tags,
+                                        tasks = tasks,
                                         noteTagsMap = noteTagsMap,
                                         format = exportFormat
                                     )
@@ -266,7 +339,199 @@ fun DataScreen(
             }
         }
 
+        // Import card
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = CardWhite,
+                border = BorderStroke(1.dp, CardBorder)
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.UploadFile,
+                            contentDescription = null,
+                            tint = AmberAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Restore From Backup",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CharcoalPrimary
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Bring back an archive exported from this app. Notes, tags and tasks come back exactly as they were.",
+                        fontSize = 12.sp,
+                        color = CharcoalSecondary,
+                        lineHeight = 17.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFFAF8F5))
+                            .border(1.dp, DividerColor, RoundedCornerShape(12.dp))
+                            .clickable(enabled = !isParsing && !isRestoring) {
+                                filePicker.launch(arrayOf("*/*"))
+                            }
+                            .padding(vertical = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.UploadFile,
+                            contentDescription = null,
+                            tint = CharcoalSecondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (isParsing) "Reading file..." else "Choose backup file",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = CharcoalPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = ".zip  ·  .md  ·  .txt",
+                            fontSize = 11.sp,
+                            color = CharcoalSecondary
+                        )
+                    }
+
+                    val pending = importPayload
+                    if (pending != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = pending.sourceName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = CharcoalPrimary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = describeBackup(pending),
+                            fontSize = 12.sp,
+                            color = CharcoalSecondary,
+                            lineHeight = 17.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(CocoaBrown)
+                                .clickable(enabled = !isRestoring) { showRestoreDialog = true }
+                                .padding(vertical = 14.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Restore,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isRestoring) "Restoring..." else "Restore Data",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                    }
+
+                    if (importStatus != null) {
+                        val bannerBg = if (importFailed) Color(0xFFFCEDEC) else Color(0xFFEEF8F1)
+                        val bannerBorder = if (importFailed) Color(0xFFF0CFCB) else Color(0xFFC5E8D2)
+                        val bannerInk = if (importFailed) Color(0xFF8C2F26) else Color(0xFF1F6E43)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(bannerBg)
+                                .border(1.dp, bannerBorder, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = importStatus!!,
+                                fontSize = 12.sp,
+                                color = bannerInk
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
+
+    if (showRestoreDialog) {
+        val pending = importPayload
+        if (pending != null) {
+            AlertDialog(
+                onDismissRequest = { showRestoreDialog = false },
+                title = { Text(text = "Restore this backup?") },
+                text = { Text(text = describeBackup(pending), fontSize = 13.sp) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showRestoreDialog = false
+                            runRestore()
+                        }
+                    ) {
+                        Text(text = "Restore")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRestoreDialog = false }) {
+                        Text(text = "Cancel")
+                    }
+                }
+            )
+        }
+    }
+}
+
+private fun describeBackup(payload: BackupPayload): String {
+    val parts = mutableListOf<String>()
+    parts += "${payload.noteCount} notes"
+    if (payload.tagCount > 0) parts += "${payload.tagCount} tags"
+    if (payload.hasTasks) parts += "${payload.taskCount} tasks"
+
+    val note = when {
+        !payload.replaceAll -> "This file adds a single note to your notebook."
+        payload.hasTasks -> "Restoring replaces all current notes, tags and tasks."
+        else -> "Restoring replaces all current notes and tags. Tasks are kept."
+    }
+    return parts.joinToString("  ·  ") + ". " + note
+}
+
+private fun Context.displayNameFor(uri: android.net.Uri): String {
+    val name = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
+    return name?.takeIf { it.isNotBlank() }
+        ?: uri.lastPathSegment?.substringAfterLast('/')
+        ?: "backup"
 }
 
 @Composable
@@ -375,6 +640,8 @@ private fun sanitizeFileName(title: String, content: String, fallbackId: Long): 
 private suspend fun exportArchive(
     context: Context,
     notes: List<Note>,
+    tags: List<Tag>,
+    tasks: List<Task>,
     noteTagsMap: Map<Long, List<Tag>>,
     format: String
 ): ExportOutcome? = withContext(Dispatchers.IO) {
@@ -410,6 +677,14 @@ private suspend fun exportArchive(
                     zos.closeEntry()
                 }
             }
+
+            // The manifest is what makes a restore lossless: it carries ids,
+            // pinned state, ordering and the task list, none of which survive in
+            // the per-note documents alone.
+            val manifest = BackupArchive.buildManifest(notes, noteTagsMap, tags, tasks)
+            zos.putNextEntry(ZipEntry("Fragment/$stamp/${BackupArchive.MANIFEST_FILE}"))
+            zos.write(manifest.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
         }
 
         val location = publishZip(context, zipFile, zipName) ?: return@withContext null

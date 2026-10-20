@@ -188,7 +188,11 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                         DataScreen(
                             notes = notes,
                             tags = tags,
-                            noteTagsMap = noteTagsMap
+                            tasks = tasks,
+                            noteTagsMap = noteTagsMap,
+                            onRestoreBackup = { payload, onFinished ->
+                                viewModel.restoreBackup(payload, onFinished)
+                            }
                         )
                     }
                     ScreenTab.TASKS -> {

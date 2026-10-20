@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
+import com.example.data.BackupPayload
 import com.example.data.FragmentsRepository
 import com.example.data.Note
 import com.example.data.NoteTagCrossRef
@@ -155,6 +156,20 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
             ScreenTab.NOTES -> openCreateNote()
             ScreenTab.DATA -> Unit
             ScreenTab.TASKS -> openCreateTask()
+        }
+    }
+
+    /**
+     * Applies a backup file imported from the Data tab and re-arms the restored
+     * reminders, because their alarms may have been cleared before the wipe.
+     */
+    fun restoreBackup(payload: BackupPayload, onFinished: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val restored = runCatching { repository.restoreBackup(payload) }.isSuccess
+            if (restored) {
+                runCatching { ReminderScheduler.rescheduleAllReminders(getApplication<Application>()) }
+            }
+            onFinished(restored)
         }
     }
 
