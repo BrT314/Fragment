@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
@@ -415,6 +416,15 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
                         currentTask.occurrences.map { it.id }
                     )
                 }
+            }
+            if (reminderEnabled && !ReminderScheduler.canScheduleExactAlarms(context)) {
+                // Never let a reminder be armed inexactly without saying so: on several
+                // ROMs an inexact alarm of a background-restricted app never fires.
+                Toast.makeText(
+                    context,
+                    "Exact alarms are blocked - this reminder may not fire. Allow \"Alarms & reminders\" for Fragment.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
             closeTaskEditor()
         }

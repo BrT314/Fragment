@@ -3,8 +3,11 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +29,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,6 +52,7 @@ import com.example.ui.theme.DividerColor
 import com.example.util.DateUtils
 import com.example.util.ReminderHealth
 import com.example.util.ReminderDiagnostics
+import com.example.util.ReminderScheduler
 
 /**
  * A short, dismissible-by-fixing warning shown above the task list whenever the system would delay
@@ -267,6 +274,7 @@ fun ReminderHealthDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .testTag("reminder_health_dialog"),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -314,6 +322,42 @@ fun ReminderHealthDialog(
                 }
 
                 HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
+
+                // End-to-end proof: same alarm + receiver + notification path a real
+                // task reminder takes, ten seconds from now.
+                var testArmedAt by remember { mutableStateOf<Long?>(null) }
+                Column {
+                    Text(
+                        text = "Test delivery",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CharcoalSecondary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = testArmedAt?.let {
+                            "Test reminder armed for ${DateUtils.formatDetailedDateTime(it)}. Close the app and wait - it must arrive on its own."
+                        } ?: "Fires a real reminder in 10 seconds through the same path a task reminder uses.",
+                        fontSize = 13.sp,
+                        color = CharcoalPrimary,
+                        lineHeight = 18.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TextButton(
+                        onClick = {
+                            testArmedAt = ReminderScheduler.scheduleTestReminder(context)
+                        },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("reminder_health_test_button")
+                    ) {
+                        Text(
+                            text = if (testArmedAt == null) "Send test reminder" else "Send another test",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AmberAccentDark
+                        )
+                    }
+                }
 
                 Column {
                     Text(

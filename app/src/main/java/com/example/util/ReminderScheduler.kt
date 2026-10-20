@@ -46,6 +46,12 @@ object ReminderScheduler {
     /** How long a snoozed reminder waits before firing again. */
     const val SNOOZE_DURATION_MS = 10 * 60 * 1000L
 
+    /**
+     * A reminder saved slightly after the minute it was set for (the picker has a
+     * one-minute resolution) still fires instead of being dropped silently.
+     */
+    private const val IMMEDIATE_GRACE_MS = 2 * 60 * 1000L
+
     /** Broadcast action used by the maintenance watchdog. */
     const val ACTION_MAINTENANCE = "com.example.action.REMINDER_MAINTENANCE"
 
@@ -86,6 +92,10 @@ object ReminderScheduler {
      * plus each of its custom repeat occurrences as independent native alarms.
      */
     fun scheduleReminders(context: Context, task: Task) {
+        // Snapshot the registry before it is wiped, so a reminder that has just been
+        // delivered is not replayed by this re-arm pass.
+        val previouslyArmed = getRegisteredOccurrenceIds(context, task.id)
+
         // Cancel first so an edited / cleared occurrence can never leave an orphan alarm behind.
         cancelReminders(context, task.id)
 
@@ -108,15 +118,30 @@ object ReminderScheduler {
         val registered = mutableSetOf<String>()
 
         fun arm(occurrenceId: String, triggerTime: Long) {
-            if (triggerTime <= now) {
-                Log.d(TAG, "Skipping past occurrence '$occurrenceId' of Task ${task.id} ($triggerTime <= $now)")
-                return
+            val current = System.currentTimeMillis()
+            val effectiveTime = when {
+                triggerTime > current -> triggerTime
+                // The picker works in whole minutes, so a reminder saved a moment
+                // after the chosen minute would otherwise be dropped in silence.
+                // Fire it a couple of seconds from now - but only the first time,
+                // never on a later re-arm of an alarm that already went off.
+                occurrenceId !in previouslyArmed && current - triggerTime <= IMMEDIATE_GRACE_MS ->
+                    current + 2_000L
+                else -> {
+                    Log.d(
+                        TAG,
+                        "Skipping past occurrence '$occurrenceId' of Task ${task.id} " +
+                            "($triggerTime <= $current)"
+                    )
+                    return
+                }
             }
+
             val pendingIntent = createReminderPendingIntent(
                 context = context,
                 taskId = task.id,
                 occurrenceId = occurrenceId,
-                triggerTime = triggerTime,
+                triggerTime = effectiveTime,
                 title = task.title,
                 notes = task.notes
             )
@@ -125,7 +150,7 @@ object ReminderScheduler {
                 alarmManager = alarmManager,
                 taskId = task.id,
                 occurrenceId = occurrenceId,
-                triggerTime = triggerTime,
+                triggerTime = effectiveTime,
                 pendingIntent = pendingIntent,
                 canExact = canExact
             )
@@ -146,14 +171,6 @@ object ReminderScheduler {
             "Armed ${registered.size} alarm(s) for Task ${task.id} ('${task.title}'), " +
                 "exact=$canExact, occurrences=$registered, now=${DateUtils.formatDetailedDateTime(now)}"
         )
-
-        // Keep the process alive while reminders are pending. This is what makes
-        // alarms survive the user closing the app or an OEM killing it in the
-        // background; without it, several Chinese ROMs silently drop the alarms
-        // as soon as the app leaves the screen.
-        if (registered.isNotEmpty()) {
-            ReminderKeeperService.start(context)
-        }
     }
 
     /**
@@ -264,6 +281,40 @@ object ReminderScheduler {
     suspend fun hasPendingReminders(context: Context): Boolean = runCatching {
         AppDatabase.getDatabase(context).taskDao().getPendingTasksWithReminders().isNotEmpty()
     }.getOrDefault(false)
+
+    /**
+     * Fires a real reminder 10 seconds from now through the exact same path as a
+     * task alarm: AlarmManager -> TaskReminderReceiver -> notification. Lets the
+     * user (and the reliability dialog) prove end-to-end delivery on a device
+     * whose battery manager may be blocking notifications.
+     */
+    fun scheduleTestReminder(context: Context, delayMs: Long = 10_000L): Long? {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return null
+        val triggerTime = System.currentTimeMillis() + delayMs
+        val occurrenceId = "test_$triggerTime"
+
+        val pendingIntent = createReminderPendingIntent(
+            context = context,
+            taskId = 0L,
+            occurrenceId = occurrenceId,
+            triggerTime = triggerTime,
+            title = "Fragments test reminder",
+            notes = "If you can see this, reminders are delivered on this device."
+        )
+
+        setAlarm(
+            context = context,
+            alarmManager = alarmManager,
+            taskId = 0L,
+            occurrenceId = occurrenceId,
+            triggerTime = triggerTime,
+            pendingIntent = pendingIntent,
+            canExact = canScheduleExactAlarms(context)
+        )
+
+        Log.i(TAG, "Test reminder armed for ${DateUtils.formatDetailedDateTime(triggerTime)}")
+        return triggerTime
+    }
 
     /**
      * Arms a cheap repeating watchdog (inexact on purpose - it needs no special permission) that

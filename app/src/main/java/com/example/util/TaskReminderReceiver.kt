@@ -15,6 +15,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
+import com.example.R
 import com.example.data.AppDatabase
 import com.example.data.Task
 import kotlinx.coroutines.CoroutineScope
@@ -124,52 +125,48 @@ class TaskReminderReceiver : BroadcastReceiver() {
     private fun handleReminder(context: Context, intent: Intent) {
         val taskId = intent.getLongExtra(EXTRA_TASK_ID, 0L)
         val occurrenceId = intent.getStringExtra(EXTRA_OCCURRENCE_ID) ?: ReminderScheduler.OCCURRENCE_DUE
-        val fallbackTitle = intent.getStringExtra(EXTRA_TASK_TITLE).orEmpty()
-        val fallbackNotes = intent.getStringExtra(EXTRA_TASK_NOTES)
+        val title = intent.getStringExtra(EXTRA_TASK_TITLE).orEmpty()
+        val notes = intent.getStringExtra(EXTRA_TASK_NOTES)
         val triggerTime = intent.getLongExtra(EXTRA_TRIGGER_TIME, System.currentTimeMillis())
 
         Log.i(
             TAG,
             "Alarm fired for Task $taskId/'$occurrenceId' at ${DateUtils.formatDetailedDateTime(System.currentTimeMillis())} " +
-                "(scheduled for ${DateUtils.formatDetailedDateTime(triggerTime)}, " +
-                "delay=${System.currentTimeMillis() - triggerTime} ms)"
+                "(scheduled for ${DateUtils.formatDetailedDateTime(triggerTime)})"
         )
 
         createNotificationChannel(context)
 
         if (!notificationsAllowed(context)) return
 
+        // Post on the broadcast thread, before onReceive returns. The system has
+        // committed the notification by then, so the app being killed right after
+        // - the usual cold-start path - can no longer swallow the reminder. The
+        // previous version did this inside goAsync() + a coroutine after a database
+        // round trip, which is exactly the window where reminders went missing.
+        postNotification(context, taskId, title, notes, occurrenceId, triggerTime)
+
+        if (taskId == 0L) return
+
+        // Best effort tidy-up: if the task was completed, deleted or disarmed
+        // between arming the alarm and now, take the notification back down.
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val lookup: Result<Task?>? = if (taskId == 0L) null else runCatching {
-                    AppDatabase.getDatabase(context).taskDao().getTaskById(taskId)
-                }
-
-                if (lookup?.isFailure == true) {
-                    // The database is unreachable. Showing a reminder for a stale task is far better
-                    // than losing the reminder entirely, so fall back to the alarm payload.
-                    Log.w(TAG, "Database lookup failed for Task $taskId; posting reminder from the alarm payload")
-                    postNotification(context, taskId, fallbackTitle, fallbackNotes, occurrenceId, triggerTime)
-                    return@launch
-                }
-
-                val task = lookup?.getOrNull()
-                when {
-                    taskId == 0L -> {
-                        // Direct/test broadcasts without a task id.
-                        postNotification(context, taskId, fallbackTitle, fallbackNotes, occurrenceId, triggerTime)
+                val lookup = runCatching { AppDatabase.getDatabase(context).taskDao().getTaskById(taskId) }
+                val task = lookup.getOrNull()
+                if (lookup.isSuccess) {
+                    val obsolete = task == null ||
+                        task.isCompleted ||
+                        !task.reminderEnabled ||
+                        isRemovedOccurrence(task, occurrenceId)
+                    if (obsolete) {
+                        Log.i(TAG, "Task $taskId/'$occurrenceId' is no longer pending; withdrawing the notification")
+                        cancelNotification(context, taskId, occurrenceId)
                     }
-                    task == null -> Log.d(TAG, "Task $taskId no longer exists in the database. Skipping notification.")
-                    task.isCompleted -> Log.d(TAG, "Task $taskId is already completed. Skipping notification.")
-                    !task.reminderEnabled -> Log.d(TAG, "Task $taskId has reminders disabled. Skipping notification.")
-                    isRemovedOccurrence(task, occurrenceId) ->
-                        Log.d(TAG, "Occurrence '$occurrenceId' of Task $taskId was removed. Skipping notification.")
-                    else -> postNotification(context, taskId, task.title, task.notes, occurrenceId, triggerTime)
                 }
             } catch (t: Throwable) {
-                Log.e(TAG, "Reminder pipeline failed for Task $taskId/'$occurrenceId'; posting from the alarm payload", t)
-                runCatching { postNotification(context, taskId, fallbackTitle, fallbackNotes, occurrenceId, triggerTime) }
+                Log.w(TAG, "Post-delivery check failed for Task $taskId", t)
             } finally {
                 runCatching { pendingResult.finish() }
             }
@@ -324,7 +321,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
 
         val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_notification_reminder)
             .setContentTitle(title)
             .setContentText(headerLine)
             .setStyle(NotificationCompat.BigTextStyle().bigText(fullContent))
