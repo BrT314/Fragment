@@ -146,6 +146,14 @@ object ReminderScheduler {
             "Armed ${registered.size} alarm(s) for Task ${task.id} ('${task.title}'), " +
                 "exact=$canExact, occurrences=$registered, now=${DateUtils.formatDetailedDateTime(now)}"
         )
+
+        // Keep the process alive while reminders are pending. This is what makes
+        // alarms survive the user closing the app or an OEM killing it in the
+        // background; without it, several Chinese ROMs silently drop the alarms
+        // as soon as the app leaves the screen.
+        if (registered.isNotEmpty()) {
+            ReminderKeeperService.start(context)
+        }
     }
 
     /**
@@ -251,6 +259,11 @@ object ReminderScheduler {
         }
         scheduleMaintenance(context)
     }
+
+    /** Whether at least one unfinished task still has reminders switched on. */
+    suspend fun hasPendingReminders(context: Context): Boolean = runCatching {
+        AppDatabase.getDatabase(context).taskDao().getPendingTasksWithReminders().isNotEmpty()
+    }.getOrDefault(false)
 
     /**
      * Arms a cheap repeating watchdog (inexact on purpose - it needs no special permission) that
