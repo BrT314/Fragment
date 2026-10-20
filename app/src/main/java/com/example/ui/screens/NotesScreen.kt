@@ -295,11 +295,11 @@ fun NotesScreen(
                                 // The calligraphy mark itself, no frame around it:
                                 // tap to read the version and the author.
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_fragment_mark),
+                                    painter = painterResource(R.drawable.ic_fragment_glyph),
                                     contentDescription = "About Fragment",
                                     tint = CharcoalPrimary,
                                     modifier = Modifier
-                                        .size(width = 29.dp, height = 28.dp)
+                                        .size(width = 26.dp, height = 28.dp)
                                         .clickable { showAboutDialog = true }
                                         .testTag("about_button")
                                 )
