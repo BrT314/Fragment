@@ -7,6 +7,15 @@
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!--
+        Only needed on Android 9 and older, where the archive export writes the
+        ZIP straight into the public Downloads folder. From Android 10 on the
+        app publishes through MediaStore and needs no storage permission.
+    -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <!--
         EXACT ALARM ACCESS - this is what makes reminders land on time.
 
         * Android 12 (API 31/32): SCHEDULE_EXACT_ALARM is granted at install but the user can revoke

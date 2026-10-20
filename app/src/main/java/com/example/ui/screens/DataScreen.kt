@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,18 +80,13 @@ fun DataScreen(
     val coroutineScope = rememberCoroutineScope()
 
     var exportFormat by remember { mutableStateOf("md") } // "md" or "txt"
-    val headerLang = "zh" // export headers stay in Chinese
     var isExporting by remember { mutableStateOf(false) }
     var exportSuccessMessage by remember { mutableStateOf<String?>(null) }
+    var exportFailed by remember { mutableStateOf(false) }
 
     val untaggedNotesCount = remember(notes, noteTagsMap) {
         notes.count { note -> noteTagsMap[note.id].isNullOrEmpty() }
     }
-
-    val todayStr = remember {
-        SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
-    }
-    val rootFolderName = "Fragments_Export_$todayStr"
 
     LazyColumn(
         modifier = modifier
@@ -178,27 +177,32 @@ fun DataScreen(
                     }
 
                     if (exportSuccessMessage != null) {
+                        val bannerBg = if (exportFailed) Color(0xFFFCEDEC) else Color(0xFFEEF8F1)
+                        val bannerBorder = if (exportFailed) Color(0xFFF0CFCB) else Color(0xFFC5E8D2)
+                        val bannerInk = if (exportFailed) Color(0xFF8C2F26) else Color(0xFF1F6E43)
                         Spacer(modifier = Modifier.height(14.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFEEF8F1))
-                                .border(1.dp, Color(0xFFC5E8D2), RoundedCornerShape(10.dp))
+                                .background(bannerBg)
+                                .border(1.dp, bannerBorder, RoundedCornerShape(10.dp))
                                 .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = Color(0xFF1F6E43),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            if (!exportFailed) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = bannerInk,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
                             Text(
                                 text = exportSuccessMessage!!,
                                 fontSize = 12.sp,
-                                color = Color(0xFF1F6E43)
+                                color = bannerInk
                             )
                         }
                     }
@@ -214,18 +218,29 @@ fun DataScreen(
                             .clickable(enabled = canExport) {
                                 coroutineScope.launch {
                                     isExporting = true
-                                    val file = exportNotesToZip(
+                                    exportSuccessMessage = null
+                                    val outcome = exportArchive(
                                         context = context,
                                         notes = notes,
                                         noteTagsMap = noteTagsMap,
-                                        format = exportFormat,
-                                        headerLang = headerLang,
-                                        rootName = rootFolderName
+                                        format = exportFormat
                                     )
                                     isExporting = false
-                                    if (file != null) {
-                                        exportSuccessMessage = "Saved to Downloads: ${file.name}"
-                                        shareExportFile(context, file)
+                                    exportFailed = outcome == null
+                                    if (outcome != null) {
+                                        exportSuccessMessage = "Saved to ${outcome.location}"
+                                        Toast.makeText(
+                                            context,
+                                            "Saved to ${outcome.location}",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } else {
+                                        exportSuccessMessage = "Export failed - could not write to Downloads"
+                                        Toast.makeText(
+                                            context,
+                                            "Export failed - could not write to Downloads",
+                                            Toast.LENGTH_LONG
+                                        ).show()
                                     }
                                 }
                             }
@@ -310,88 +325,126 @@ private fun OptionButton(
     }
 }
 
-private fun buildNotePreviewContent(note: Note, tags: List<Tag>, headerLang: String): String {
-    val titleTag = if (headerLang == "zh") "[标题]" else "[Title]"
-    val timeTag = if (headerLang == "zh") "[时间]" else "[Date]"
-    val tagsTag = if (headerLang == "zh") "[标签]" else "[Tags]"
+private data class ExportOutcome(val fileName: String, val location: String)
 
-    val title = note.title.ifBlank { if (headerLang == "zh") "无标题" else "Untitled" }
+private val ILLEGAL_PATH_CHARS = Regex("[\\\\/:*?\"<>|\\r\\n\\t]")
+
+private fun buildNoteDocument(note: Note, tags: List<Tag>): String {
+    val title = note.title.ifBlank { "无标题" }
     val time = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(note.updatedAt))
-    val tagStr = if (tags.isNotEmpty()) tags.joinToString(" ") { "#${it.name}" } else "#untagged"
-
-    return "$titleTag $title\n$timeTag $time\n$tagsTag $tagStr\n\n${note.content}"
+    val tagStr = if (tags.isNotEmpty()) {
+        tags.joinToString(" ") { "#${it.name.removePrefix("#").trim()}" }
+    } else {
+        "#untagged"
+    }
+    val separator = "-".repeat(40)
+    return "[标题] $title\n[时间] $time\n[标签] $tagStr\n$separator\n${note.content}"
 }
 
-private suspend fun exportNotesToZip(
+private fun sanitizeFolderName(raw: String): String {
+    val cleaned = raw
+        .removePrefix("#")
+        .replace(ILLEGAL_PATH_CHARS, "_")
+        .trim()
+        .trimEnd('.', ' ')
+    return cleaned.ifBlank { "Untagged" }
+}
+
+private fun sanitizeFileName(title: String, content: String, fallbackId: Long): String {
+    val raw = when {
+        title.isNotBlank() -> title.trim()
+        content.isNotBlank() -> content.trim().take(15).trim()
+        else -> "Fragment_$fallbackId"
+    }
+
+    val cleaned = raw
+        .replace(ILLEGAL_PATH_CHARS, "_")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .trimEnd('.', ' ')
+        .take(60)
+        .trim()
+
+    return cleaned.ifBlank { "Fragment_$fallbackId" }
+}
+
+/**
+ * Builds the archive in the cache directory, then copies it into the public
+ * Downloads folder so it is visible in any file manager.
+ */
+private suspend fun exportArchive(
     context: Context,
     notes: List<Note>,
     noteTagsMap: Map<Long, List<Tag>>,
-    format: String,
-    headerLang: String,
-    rootName: String
-): File? = withContext(Dispatchers.IO) {
+    format: String
+): ExportOutcome? = withContext(Dispatchers.IO) {
     try {
-        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val zipFile = File(exportDir, "$rootName.zip")
-        val zos = ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile)))
-
+        val stamp = SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date())
+        val zipName = "Fragment_$stamp.zip"
         val ext = if (format == "md") ".md" else ".txt"
 
-        notes.forEach { note ->
-            val noteTags = noteTagsMap[note.id] ?: emptyList()
-            val content = buildNotePreviewContent(note, noteTags, headerLang)
-            val baseName = sanitizeFileName(note.title, note.content, note.id)
+        val cacheDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val zipFile = File(cacheDir, zipName)
+        val usedNames = mutableMapOf<String, Int>()
 
-            val targetFolders = if (noteTags.isEmpty()) {
-                listOf("Untagged")
-            } else {
-                noteTags.map { it.name.replace(Regex("[\\\\/:*?\"<>|\\r\\n\\t]"), "_") }
-            }
+        ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
+            notes.forEach { note ->
+                val noteTags = noteTagsMap[note.id].orEmpty().filter { it.name.isNotBlank() }
+                val folders = if (noteTags.isEmpty()) {
+                    listOf("Untagged")
+                } else {
+                    noteTags.map { sanitizeFolderName(it.name) }.distinct()
+                }
 
-            targetFolders.forEach { folder ->
-                val entryPath = "$rootName/$folder/$baseName$ext"
-                try {
-                    zos.putNextEntry(ZipEntry(entryPath))
-                    zos.write(content.toByteArray(Charsets.UTF_8))
+                val baseName = sanitizeFileName(note.title, note.content, note.id)
+                val payload = buildNoteDocument(note, noteTags).toByteArray(Charsets.UTF_8)
+
+                folders.forEach { folder ->
+                    val key = "$folder/$baseName".lowercase(Locale.US)
+                    val seen = (usedNames[key] ?: 0) + 1
+                    usedNames[key] = seen
+                    val uniqueName = if (seen == 1) baseName else "$baseName ($seen)"
+
+                    zos.putNextEntry(ZipEntry("Fragment/$stamp/$folder/$uniqueName$ext"))
+                    zos.write(payload)
                     zos.closeEntry()
-                } catch (_: Exception) {}
+                }
             }
         }
 
-        zos.close()
-        zipFile
-    } catch (e: Exception) {
+        val location = publishZip(context, zipFile, zipName) ?: return@withContext null
+        ExportOutcome(zipName, location)
+    } catch (t: Throwable) {
         null
     }
 }
 
-private fun sanitizeFileName(title: String, content: String, fallbackId: Long): String {
-    val raw = if (title.isNotBlank()) {
-        title.trim()
-    } else if (content.isNotBlank()) {
-        content.trim().take(15).trim()
-    } else {
-        "Fragment_$fallbackId"
-    }
-
-    val sanitized = raw.replace(Regex("[\\\\/:*?\"<>|\\r\\n\\t]"), "_").trim()
-    return sanitized.ifBlank { "Fragment_$fallbackId" }
-}
-
-private fun shareExportFile(context: Context, file: File) {
-    try {
-        val uri = androidx.core.content.FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/zip"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+private fun publishZip(context: Context, source: File, zipName: String): String? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, zipName)
+            put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+            put(MediaStore.Downloads.RELATIVE_PATH, "Download/")
+            put(MediaStore.Downloads.IS_PENDING, 1)
         }
-        context.startActivity(Intent.createChooser(sendIntent, "Export Fragments"))
-    } catch (_: Exception) {
-        // Fallback
+
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+        resolver.openOutputStream(uri)?.use { out ->
+            source.inputStream().use { input -> input.copyTo(out) }
+        } ?: return null
+
+        values.clear()
+        values.put(MediaStore.Downloads.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+        return "Downloads/$zipName"
     }
+
+    // Android 9 and older can still write the public folder directly.
+    val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+    if (!downloads.exists() && !downloads.mkdirs()) return null
+
+    val target = File(downloads, zipName)
+    source.copyTo(target, overwrite = true)
+    return "Downloads/$zipName"
 }
