@@ -12,5 +12,7 @@ data class Tag(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
     val name: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Position of the tag folder in the notes list; ties fall back to the name. */
+    val orderIndex: Int = 0
 )

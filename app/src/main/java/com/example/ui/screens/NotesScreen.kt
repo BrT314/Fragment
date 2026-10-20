@@ -33,6 +33,9 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -50,12 +53,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.example.R
 import com.example.data.Note
 import com.example.data.Tag
 import com.example.ui.theme.AmberAccent
@@ -77,12 +84,14 @@ fun NotesScreen(
     onDeleteNote: (Note) -> Unit = {},
     onReorderNotes: (List<Note>) -> Unit = {},
     onAddNote: (List<Long>?) -> Unit = {},
+    onReorderTags: (List<Tag>) -> Unit = {},
     tags: List<Tag> = emptyList(),
     noteTagsMap: Map<Long, List<Tag>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     var viewMode by remember { mutableStateOf("all") } // "all" | "tags"
     var selectedTagId by remember { mutableStateOf<Long?>(null) } // null = category list, -1L = untagged, or tag.id
+    var showAboutDialog by remember { mutableStateOf(false) }
 
     // Back inside the tag browser walks one level up instead of leaving the app:
     // tag detail -> tag folders -> the full note stream.
@@ -118,11 +127,26 @@ fun NotesScreen(
     var localFilteredPinned by remember(selectedTagId) { mutableStateOf(filteredPinned) }
     var localFilteredOther by remember(selectedTagId) { mutableStateOf(filteredOther) }
 
+    // Same idea for the tag folders themselves, which are draggable as well.
+    var localTags by remember { mutableStateOf(tags) }
+
     // The reorder callback below is remembered once, so it has to read the latest
     // note list through a state holder instead of capturing the first value.
     val currentNotes by rememberUpdatedState(notes)
 
     val reorderableLazyListState = rememberReorderableLazyListState(lazyListState) { from, to ->
+        // Drag inside the tag folder list: reorder the folders themselves.
+        if (viewMode == "tags" && selectedTagId == null) {
+            val fromTagIndex = localTags.indexOfFirst { it.id == from.key }
+            val toTagIndex = localTags.indexOfFirst { it.id == to.key }
+            if (fromTagIndex != -1 && toTagIndex != -1 && fromTagIndex != toTagIndex) {
+                localTags = localTags.toMutableList().apply {
+                    add(toTagIndex, removeAt(fromTagIndex))
+                }
+            }
+            return@rememberReorderableLazyListState
+        }
+
         if (viewMode == "tags" && selectedTagId != null) {
             val fromFilteredPinned = localFilteredPinned.indexOfFirst { it.id == from.key }
             val toFilteredPinned = localFilteredPinned.indexOfFirst { it.id == to.key }
@@ -173,6 +197,12 @@ fun NotesScreen(
         if (!reorderableLazyListState.isAnyItemDragging) {
             localFilteredPinned = filteredPinned
             localFilteredOther = filteredOther
+        }
+    }
+
+    LaunchedEffect(tags) {
+        if (!reorderableLazyListState.isAnyItemDragging) {
+            localTags = tags
         }
     }
 
@@ -252,14 +282,28 @@ fun NotesScreen(
                                 fontWeight = FontWeight.Normal
                             )
                         } else {
-                            Text(
-                                text = "Notes",
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CharcoalPrimary,
-                                letterSpacing = (-0.6).sp,
-                                modifier = Modifier.testTag("notes_page_title")
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Notes",
+                                    fontSize = 34.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CharcoalPrimary,
+                                    letterSpacing = (-0.6).sp,
+                                    modifier = Modifier.testTag("notes_page_title")
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                // The calligraphy mark itself, no frame around it:
+                                // tap to read the version and the author.
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_fragment_mark),
+                                    contentDescription = "About Fragment",
+                                    tint = CharcoalPrimary,
+                                    modifier = Modifier
+                                        .size(width = 26.dp, height = 28.dp)
+                                        .clickable { showAboutDialog = true }
+                                        .testTag("about_button")
+                                )
+                            }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = if (viewMode == "tags") {
@@ -418,15 +462,33 @@ fun NotesScreen(
                     )
                 }
 
-                // User tags list
-                items(tags, key = { "tag_folder_${it.id}" }) { tag ->
+                // User tags list - long-press a folder to drag it into a new spot.
+                items(localTags, key = { it.id }) { tag ->
                     val tagCount = notes.count { (noteTagsMap[it.id] ?: emptyList()).any { t -> t.id == tag.id } }
-                    TagCategoryCard(
-                        title = tag.name,
-                        count = tagCount,
-                        isUntagged = false,
-                        onClick = { selectedTagId = tag.id }
-                    )
+                    ReorderableItem(
+                        state = reorderableLazyListState,
+                        key = tag.id
+                    ) { _ ->
+                        val haptic = LocalHapticFeedback.current
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val handleModifier = Modifier.longPressDraggableHandle(
+                            interactionSource = interactionSource,
+                            onDragStarted = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onDragStopped = {
+                                onReorderTags(localTags)
+                            }
+                        )
+
+                        TagCategoryCard(
+                            title = tag.name,
+                            count = tagCount,
+                            isUntagged = false,
+                            onClick = { selectedTagId = tag.id },
+                            modifier = handleModifier
+                        )
+                    }
                 }
             }
 
@@ -545,6 +607,10 @@ fun NotesScreen(
             }
         }
     }
+
+    if (showAboutDialog) {
+        AboutDialog(onDismiss = { showAboutDialog = false })
+    }
 }
 
 /**
@@ -579,6 +645,108 @@ private fun mergeTagOrder(global: List<Note>, reorderedSubset: List<Note>): List
         }
     }
     return merged
+}
+
+@Composable
+private fun AboutDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val versionName = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "—"
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = WarmBackground,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 26.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // The mark sits on the plain background: no badge, no border.
+                Icon(
+                    painter = painterResource(R.drawable.ic_fragment_mark),
+                    contentDescription = null,
+                    tint = CharcoalPrimary,
+                    modifier = Modifier.size(width = 68.dp, height = 74.dp)
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = "Fragment",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CharcoalPrimary,
+                    letterSpacing = (-0.3).sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "FRAGMENTS",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CharcoalTertiary,
+                    letterSpacing = 3.sp
+                )
+
+                Spacer(modifier = Modifier.height(26.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text = "Version", fontSize = 14.sp, color = CharcoalSecondary)
+                    Text(
+                        text = versionName,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CharcoalPrimary
+                    )
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 14.dp),
+                    thickness = 0.8.dp,
+                    color = CharcoalTertiary.copy(alpha = 0.25f)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text = "Author", fontSize = 14.sp, color = CharcoalSecondary)
+                    Text(
+                        text = "BrT",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CharcoalPrimary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(26.dp))
+
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AmberAccent,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("about_close")
+                ) {
+                    Text(text = "Close", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -57,7 +57,9 @@ class FragmentsRepository(
         if (existing != null) {
             return existing
         }
-        val newTag = Tag(name = trimmed, createdAt = System.currentTimeMillis())
+        // New folders go to the bottom of the list instead of jumping to the top.
+        val nextOrder = (tagDao.getAllTagsList().maxOfOrNull { it.orderIndex } ?: -1) + 1
+        val newTag = Tag(name = trimmed, createdAt = System.currentTimeMillis(), orderIndex = nextOrder)
         val generatedId = tagDao.insertTag(newTag)
         return if (generatedId > 0) {
             newTag.copy(id = generatedId)
@@ -65,6 +67,11 @@ class FragmentsRepository(
             // Already exists due to race or unique constraint
             tagDao.getTagByNameIgnoreCase(trimmed) ?: newTag
         }
+    }
+
+    /** Persists the order of the tag folders after a drag in the notes list. */
+    suspend fun updateTagsOrder(orderedTags: List<Tag>) {
+        tagDao.updateTags(orderedTags.mapIndexed { index, tag -> tag.copy(orderIndex = index) })
     }
 
     suspend fun setNoteTags(noteId: Long, tagIds: List<Long>) {

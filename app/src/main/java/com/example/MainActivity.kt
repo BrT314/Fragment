@@ -181,6 +181,7 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                             onTogglePin = { viewModel.toggleNotePin(it) },
                             onDeleteNote = { viewModel.deleteNote(it) },
                             onReorderNotes = { viewModel.reorderNotes(it) },
+                            onReorderTags = { viewModel.reorderTags(it) },
                             onAddNote = { tagIds -> viewModel.openCreateNote(tagIds) }
                         )
                     }

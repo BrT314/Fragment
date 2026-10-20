@@ -83,6 +83,7 @@ object BackupArchive {
             item.put("id", tag.id)
             item.put("name", tag.name)
             item.put("createdAt", tag.createdAt)
+            item.put("orderIndex", tag.orderIndex)
             tagsJson.put(item)
         }
         root.put("tags", tagsJson)
@@ -236,7 +237,8 @@ object BackupArchive {
                     tags += Tag(
                         id = item.optLong("id", 0L),
                         name = name,
-                        createdAt = item.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = item.optLong("createdAt", System.currentTimeMillis()),
+                        orderIndex = item.optInt("orderIndex", 0)
                     )
                 }
             }

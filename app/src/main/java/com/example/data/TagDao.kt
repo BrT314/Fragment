@@ -4,14 +4,15 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TagDao {
-    @Query("SELECT * FROM tags ORDER BY name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM tags ORDER BY orderIndex ASC, name COLLATE NOCASE ASC")
     fun getAllTags(): Flow<List<Tag>>
 
-    @Query("SELECT * FROM tags ORDER BY name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM tags ORDER BY orderIndex ASC, name COLLATE NOCASE ASC")
     suspend fun getAllTagsList(): List<Tag>
 
     @Query("SELECT * FROM tags WHERE LOWER(name) = LOWER(:name) LIMIT 1")
@@ -19,6 +20,9 @@ interface TagDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertTag(tag: Tag): Long
+
+    @Update
+    suspend fun updateTags(tags: List<Tag>)
 
     @Query("SELECT tags.* FROM tags INNER JOIN note_tag_cross_ref ON tags.id = note_tag_cross_ref.tagId WHERE note_tag_cross_ref.noteId = :noteId ORDER BY tags.name COLLATE NOCASE ASC")
     fun getTagsForNote(noteId: Long): Flow<List<Tag>>
