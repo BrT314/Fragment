@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Icon
@@ -40,7 +39,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,6 +50,7 @@ import com.example.ui.theme.CardWhite
 import com.example.ui.theme.CharcoalPrimary
 import com.example.ui.theme.CharcoalSecondary
 import com.example.ui.theme.CharcoalTertiary
+import com.example.ui.theme.CocoaBrown
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.WarmBackground
 import kotlinx.coroutines.Dispatchers
@@ -97,41 +96,26 @@ fun DataScreen(
             .statusBarsPadding()
             .testTag("data_screen"),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         // Header
         item {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFEAE6DF)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Archive,
-                            contentDescription = null,
-                            tint = CharcoalPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Backup & Restore",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CharcoalPrimary
-                    )
-                }
-            }
+            Text(
+                text = "Backup & Restore",
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold,
+                color = CharcoalPrimary,
+                letterSpacing = (-0.6).sp,
+                modifier = Modifier.testTag("data_page_title")
+            )
         }
 
         // Stats Row
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 StatCard(title = "Notes", value = notes.size.toString(), modifier = Modifier.weight(1f))
@@ -149,40 +133,20 @@ fun DataScreen(
                 border = BorderStroke(1.dp, CardBorder)
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.Download,
-                                contentDescription = null,
-                                tint = AmberAccent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Export Notes Archive",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = CharcoalPrimary
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFFF4F1EA))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = ".ZIP",
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = CharcoalSecondary
-                            )
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = null,
+                            tint = AmberAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Export Notes Archive",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CharcoalPrimary
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -190,8 +154,8 @@ fun DataScreen(
                     // Format Selector
                     Text(
                         text = "File Format",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = CharcoalPrimary
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -327,8 +291,8 @@ private fun OptionButton(
     Surface(
         modifier = modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
-        color = if (isSelected) CharcoalPrimary else Color(0xFFFAF8F5),
-        border = BorderStroke(1.dp, if (isSelected) CharcoalPrimary else DividerColor)
+        color = if (isSelected) CocoaBrown else Color(0xFFFAF8F5),
+        border = BorderStroke(1.dp, if (isSelected) CocoaBrown else DividerColor)
     ) {
         Box(
             modifier = Modifier

@@ -17,3 +17,6 @@ val CompletedMuted = Color(0xFF948F87)
 val CompletedBg = Color(0xFFFAF9F6)
 val DividerColor = Color(0xFFEFECE6)
 
+// Deep cocoa used for selected controls, softer than the charcoal primary.
+val CocoaBrown = Color(0xFF5D4037)
+
