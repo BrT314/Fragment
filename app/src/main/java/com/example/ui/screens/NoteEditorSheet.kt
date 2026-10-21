@@ -23,13 +23,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -246,118 +249,130 @@ fun NoteEditorSheet(
                     }
                 }
 
-                // Date & Metadata info
-                val dateText = if (noteToEdit != null) {
-                    DateUtils.formatNoteDate(noteToEdit.updatedAt)
-                } else {
-                    "New thought"
-                }
+                // Everything under the toolbar scrolls as one page, so a long note
+                // can always be scrolled instead of stopping at the last visible line.
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    // Date & Metadata info
+                    val dateText = if (noteToEdit != null) {
+                        DateUtils.formatNoteDate(noteToEdit.updatedAt)
+                    } else {
+                        "New thought"
+                    }
 
-                Text(
-                    text = dateText,
-                    fontSize = 12.sp,
-                    color = CharcoalTertiary,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
-                )
+                    Text(
+                        text = dateText,
+                        fontSize = 12.sp,
+                        color = CharcoalTertiary,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                    )
 
-                // Tag chips in note editor
-                val currentTags = availableTags.filter { selectedTagIds.contains(it.id) }
-                if (currentTags.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp)
-                    ) {
-                        currentTags.forEach { tag ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(AmberAccent.copy(alpha = 0.15f))
-                                    .clickable { isTagDialogOpen = true }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                                    .testTag("note_tag_chip_${tag.id}")
-                            ) {
-                                Text(
-                                    text = "#${tag.name}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = AmberAccent
-                                )
+                    // Tag chips in note editor
+                    val currentTags = availableTags.filter { selectedTagIds.contains(it.id) }
+                    if (currentTags.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                        ) {
+                            currentTags.forEach { tag ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(AmberAccent.copy(alpha = 0.15f))
+                                        .clickable { isTagDialogOpen = true }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        .testTag("note_tag_chip_${tag.id}")
+                                ) {
+                                    Text(
+                                        text = "#${tag.name}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = AmberAccent
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                // Title input
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    placeholder = {
-                        Text(
-                            text = "Title",
+                    // Title input
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        placeholder = {
+                            Text(
+                                text = "Title",
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CharcoalTertiary
+                            )
+                        },
+                        textStyle = TextStyle(
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalTertiary
-                        )
-                    },
-                    textStyle = TextStyle(
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CharcoalPrimary
-                    ),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent
-                    ),
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("note_title_input")
-                )
+                            color = CharcoalPrimary
+                        ),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent
+                        ),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("note_title_input")
+                    )
 
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-                    thickness = 0.8.dp,
-                    color = DividerColor.copy(alpha = 0.5f)
-                )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                        thickness = 0.8.dp,
+                        color = DividerColor.copy(alpha = 0.5f)
+                    )
 
-                // Content input (fills remaining vertical space)
-                OutlinedTextField(
-                    value = content,
-                    onValueChange = { content = it },
-                    placeholder = {
-                        Text(
-                            text = "Write your thought...",
+                    // Content input grows with the text instead of scrolling inside
+                    // its own box, so the page keeps scrolling however long the note.
+                    OutlinedTextField(
+                        value = content,
+                        onValueChange = { content = it },
+                        placeholder = {
+                            Text(
+                                text = "Write your thought...",
+                                fontSize = 16.sp,
+                                lineHeight = 26.sp,
+                                color = CharcoalTertiary
+                            )
+                        },
+                        textStyle = TextStyle(
                             fontSize = 16.sp,
                             lineHeight = 26.sp,
-                            color = CharcoalTertiary
-                        )
-                    },
-                    textStyle = TextStyle(
-                        fontSize = 16.sp,
-                        lineHeight = 26.sp,
-                        color = CharcoalPrimary
-                    ),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .testTag("note_content_input")
-                )
+                            color = CharcoalPrimary
+                        ),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 240.dp)
+                            .testTag("note_content_input")
+                    )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                    // Extra room at the end: about half a screen of scroll, so the
+                    // last lines can be lifted above the keyboard while typing.
+                    Spacer(modifier = Modifier.height(280.dp))
+                }
             }
         }
 

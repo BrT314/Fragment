@@ -264,7 +264,6 @@ fun DataScreen(
                         .fillMaxWidth()
                         .height(50.dp)
                         .clip(RoundedCornerShape(25.dp))
-                        .background(if (canExport) CocoaBrown else CocoaBrown.copy(alpha = 0.4f))
                         .clickable(enabled = canExport) {
                             coroutineScope.launch {
                                 isExporting = true
@@ -303,7 +302,7 @@ fun DataScreen(
                     Icon(
                         imageVector = Icons.Outlined.Download,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = if (canExport) CharcoalSecondary else CharcoalTertiary,
                         modifier = Modifier.size(19.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -311,7 +310,7 @@ fun DataScreen(
                         text = if (isExporting) "Generating Archive..." else "Export ZIP",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        color = if (canExport) CharcoalSecondary else CharcoalTertiary
                     )
                 }
 
