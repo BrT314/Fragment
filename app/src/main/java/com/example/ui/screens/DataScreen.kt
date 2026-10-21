@@ -29,14 +29,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,11 +60,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.data.BackupArchive
 import com.example.data.BackupPayload
 import com.example.data.Note
@@ -99,6 +107,13 @@ fun DataScreen(
     var isExporting by remember { mutableStateOf(false) }
     var exportSuccessMessage by remember { mutableStateOf<String?>(null) }
     var exportFailed by remember { mutableStateOf(false) }
+
+    // Export is confirmed in a dialog first, where the file name can be edited.
+    val defaultZipName = remember {
+        "Fragment_" + SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date())
+    }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var exportFileName by remember { mutableStateOf(defaultZipName) }
 
     var importPayload by remember { mutableStateOf<BackupPayload?>(null) }
     var importStatus by remember { mutableStateOf<String?>(null) }
@@ -155,6 +170,39 @@ fun DataScreen(
                 importStatus = message
                 if (restored) importPayload = null
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val performExport: () -> Unit = {
+        coroutineScope.launch {
+            isExporting = true
+            exportSuccessMessage = null
+            val outcome = exportArchive(
+                context = context,
+                notes = notes,
+                tags = tags,
+                tasks = tasks,
+                noteTagsMap = noteTagsMap,
+                format = exportFormat,
+                zipName = sanitizeZipName(exportFileName, defaultZipName)
+            )
+            isExporting = false
+            exportFailed = outcome == null
+            if (outcome != null) {
+                exportSuccessMessage = "Saved to ${outcome.location}"
+                Toast.makeText(
+                    context,
+                    "Saved to ${outcome.location}",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                exportSuccessMessage = "Export failed - could not write to Downloads"
+                Toast.makeText(
+                    context,
+                    "Export failed - could not write to Downloads",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -264,37 +312,7 @@ fun DataScreen(
                         .fillMaxWidth()
                         .height(50.dp)
                         .clip(RoundedCornerShape(25.dp))
-                        .clickable(enabled = canExport) {
-                            coroutineScope.launch {
-                                isExporting = true
-                                exportSuccessMessage = null
-                                val outcome = exportArchive(
-                                    context = context,
-                                    notes = notes,
-                                    tags = tags,
-                                    tasks = tasks,
-                                    noteTagsMap = noteTagsMap,
-                                    format = exportFormat
-                                )
-                                isExporting = false
-                                exportFailed = outcome == null
-                                if (outcome != null) {
-                                    exportSuccessMessage = "Saved to ${outcome.location}"
-                                    Toast.makeText(
-                                        context,
-                                        "Saved to ${outcome.location}",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } else {
-                                    exportSuccessMessage = "Export failed - could not write to Downloads"
-                                    Toast.makeText(
-                                        context,
-                                        "Export failed - could not write to Downloads",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            }
-                        }
+                        .clickable(enabled = canExport) { showExportDialog = true }
                         .testTag("export_zip_button"),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
@@ -433,6 +451,19 @@ fun DataScreen(
                 )
             }
         }
+    }
+
+    if (showExportDialog) {
+        ExportBackupDialog(
+            format = exportFormat,
+            fileName = exportFileName,
+            onFileNameChange = { exportFileName = it },
+            onDismiss = { showExportDialog = false },
+            onConfirm = {
+                showExportDialog = false
+                performExport()
+            }
+        )
     }
 
     if (showRestoreDialog) {
@@ -607,6 +638,160 @@ private fun StatusBanner(message: String, isError: Boolean, showIcon: Boolean) {
     }
 }
 
+/**
+ * Confirmation sheet for the archive export: says what goes into the file, lets
+ * the name be edited and points at where it lands, mirroring the system share
+ * sheet people already expect from other backup tools.
+ */
+@Composable
+private fun ExportBackupDialog(
+    format: String,
+    fileName: String,
+    onFileNameChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val formatLabel = if (format == "md") "Markdown (.md)" else "plain text (.txt)"
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = WarmBackground,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Download,
+                        contentDescription = null,
+                        tint = AmberAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Export backup",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CharcoalPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .testTag("export_dialog_close")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Close",
+                            tint = CharcoalSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Saves your notes, tags and tasks as one ZIP archive, with every note written as a $formatLabel document.",
+                    fontSize = 13.sp,
+                    color = CharcoalSecondary,
+                    lineHeight = 19.sp
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = "FILE NAME",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CharcoalTertiary,
+                    letterSpacing = 0.8.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = fileName,
+                        onValueChange = onFileNameChange,
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        textStyle = TextStyle(fontSize = 14.sp, color = CharcoalPrimary),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color(0xFFFBF9F5),
+                            unfocusedContainerColor = Color(0xFFFBF9F5),
+                            focusedIndicatorColor = AmberAccent,
+                            unfocusedIndicatorColor = Color(0xFFEDE8E1)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("export_file_name")
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = ".zip",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = CharcoalSecondary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = AmberAccent.copy(alpha = 0.12f)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Text(
+                            text = "WHERE IT IS SAVED",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AmberAccent,
+                            letterSpacing = 0.8.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Straight to your device's Downloads folder, so any file manager can find it. " +
+                                "Import it again from Restore From Backup whenever you need it.",
+                            fontSize = 12.sp,
+                            color = CharcoalSecondary,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("export_dialog_cancel")
+                    ) {
+                        Text(text = "Cancel", fontSize = 14.sp, color = CharcoalSecondary)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = onConfirm,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AmberAccent,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.testTag("export_dialog_confirm")
+                    ) {
+                        Text(text = "Export", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Dashed rounded outline used by the drop zone. */
 private fun Modifier.dashedRoundedBorder(
     color: Color,
@@ -705,6 +890,16 @@ private fun sanitizeFileName(title: String, content: String, fallbackId: Long): 
     return cleaned.ifBlank { "Fragment_$fallbackId" }
 }
 
+/** Turns whatever the user typed in the export dialog into a safe `.zip` name. */
+private fun sanitizeZipName(raw: String, fallback: String): String {
+    val base = raw.trim().removeSuffix(".zip").removeSuffix(".ZIP").trim()
+    val cleaned = base
+        .replace(ILLEGAL_PATH_CHARS, "_")
+        .trim()
+        .trimEnd('.', ' ')
+    return (cleaned.ifBlank { fallback }) + ".zip"
+}
+
 /**
  * Builds the archive in the cache directory, then copies it into the public
  * Downloads folder so it is visible in any file manager.
@@ -715,11 +910,11 @@ private suspend fun exportArchive(
     tags: List<Tag>,
     tasks: List<Task>,
     noteTagsMap: Map<Long, List<Tag>>,
-    format: String
+    format: String,
+    zipName: String
 ): ExportOutcome? = withContext(Dispatchers.IO) {
     try {
         val stamp = SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date())
-        val zipName = "Fragment_$stamp.zip"
         val ext = if (format == "md") ".md" else ".txt"
 
         val cacheDir = File(context.cacheDir, "exports").apply { mkdirs() }
