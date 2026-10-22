@@ -52,6 +52,16 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
     private val _currentTab = MutableStateFlow(ScreenTab.NOTES)
     val currentTab: StateFlow<ScreenTab> = _currentTab.asStateFlow()
 
+    /**
+     * Tag folder the notes list is currently showing (null when it shows every
+     * note). A note created from inside a folder is filed under that tag.
+     */
+    private val _activeTagFilter = MutableStateFlow<Long?>(null)
+
+    fun setActiveTagFilter(tagId: Long?) {
+        _activeTagFilter.value = tagId
+    }
+
     private val _noteEditorState = MutableStateFlow(NoteEditorState())
     val noteEditorState: StateFlow<NoteEditorState> = _noteEditorState.asStateFlow()
 
@@ -176,10 +186,15 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
 
     // Notes Actions
     fun openCreateNote(initialTagIds: List<Long>? = null) {
+        // Created from inside a tag folder? Start with that tag already attached,
+        // so the note lands in the folder the user was looking at.
+        val tagIds = initialTagIds
+            ?: _activeTagFilter.value?.let { listOf(it) }
+            ?: emptyList()
         _noteEditorState.value = NoteEditorState(
             isOpen = true,
             note = null,
-            tagIds = initialTagIds ?: emptyList()
+            tagIds = tagIds
         )
     }
 

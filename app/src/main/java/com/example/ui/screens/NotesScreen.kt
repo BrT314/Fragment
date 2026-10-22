@@ -41,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +74,7 @@ import com.example.ui.theme.CharcoalSecondary
 import com.example.ui.theme.CharcoalTertiary
 import com.example.ui.theme.WarmBackground
 import com.example.util.DateUtils
+import com.example.util.FolderOrderStore
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -85,17 +87,30 @@ fun NotesScreen(
     onReorderNotes: (List<Note>) -> Unit = {},
     onAddNote: (List<Long>?) -> Unit = {},
     onReorderTags: (List<Tag>) -> Unit = {},
+    onActiveTagChange: (Long?) -> Unit = {},
+    noteEditorOpen: Boolean = false,
     tags: List<Tag> = emptyList(),
     noteTagsMap: Map<Long, List<Tag>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var viewMode by remember { mutableStateOf("all") } // "all" | "tags"
     var selectedTagId by remember { mutableStateOf<Long?>(null) } // null = category list, -1L = untagged, or tag.id
     var showAboutDialog by remember { mutableStateOf(false) }
 
+    // Which tag the notes list is currently filtered by, so a note created from
+    // inside a tag folder arrives there already tagged. -1L (Untagged) means no tag.
+    LaunchedEffect(selectedTagId) {
+        onActiveTagChange(selectedTagId?.takeIf { it != -1L })
+    }
+    DisposableEffect(Unit) {
+        onDispose { onActiveTagChange(null) }
+    }
+
     // Back inside the tag browser walks one level up instead of leaving the app:
-    // tag detail -> tag folders -> the full note stream.
-    BackHandler(enabled = viewMode == "tags" || selectedTagId != null) {
+    // tag detail -> tag folders -> the full note stream. While the note editor is
+    // open its own handler owns the back gesture, even from a tag folder.
+    BackHandler(enabled = !noteEditorOpen && (viewMode == "tags" || selectedTagId != null)) {
         if (selectedTagId != null) {
             selectedTagId = null
         } else {
@@ -127,8 +142,9 @@ fun NotesScreen(
     var localFilteredPinned by remember(selectedTagId) { mutableStateOf(filteredPinned) }
     var localFilteredOther by remember(selectedTagId) { mutableStateOf(filteredOther) }
 
-    // Same idea for the tag folders themselves, which are draggable as well.
-    var localTags by remember { mutableStateOf(tags) }
+    // The tag folder list, "Untagged" included, so it can be dragged like a tag.
+    var untaggedSlot by remember { mutableStateOf(FolderOrderStore.untaggedIndex(context)) }
+    var localFolders by remember { mutableStateOf(buildFolderEntries(tags, untaggedSlot)) }
 
     // The reorder callback below is remembered once, so it has to read the latest
     // note list through a state holder instead of capturing the first value.
@@ -137,11 +153,11 @@ fun NotesScreen(
     val reorderableLazyListState = rememberReorderableLazyListState(lazyListState) { from, to ->
         // Drag inside the tag folder list: reorder the folders themselves.
         if (viewMode == "tags" && selectedTagId == null) {
-            val fromTagIndex = localTags.indexOfFirst { it.id == from.key }
-            val toTagIndex = localTags.indexOfFirst { it.id == to.key }
-            if (fromTagIndex != -1 && toTagIndex != -1 && fromTagIndex != toTagIndex) {
-                localTags = localTags.toMutableList().apply {
-                    add(toTagIndex, removeAt(fromTagIndex))
+            val fromFolderIndex = localFolders.indexOfFirst { it.key == from.key }
+            val toFolderIndex = localFolders.indexOfFirst { it.key == to.key }
+            if (fromFolderIndex != -1 && toFolderIndex != -1 && fromFolderIndex != toFolderIndex) {
+                localFolders = localFolders.toMutableList().apply {
+                    add(toFolderIndex, removeAt(fromFolderIndex))
                 }
             }
             return@rememberReorderableLazyListState
@@ -200,9 +216,9 @@ fun NotesScreen(
         }
     }
 
-    LaunchedEffect(tags) {
+    LaunchedEffect(tags, untaggedSlot) {
         if (!reorderableLazyListState.isAnyItemDragging) {
-            localTags = tags
+            localFolders = buildFolderEntries(tags, untaggedSlot)
         }
     }
 
@@ -452,22 +468,11 @@ fun NotesScreen(
             if (viewMode == "tags" && selectedTagId == null) {
                 val untaggedCount = notes.count { (noteTagsMap[it.id] ?: emptyList()).isEmpty() }
 
-                // Untagged folder card
-                item(key = "tag_folder_untagged") {
-                    TagCategoryCard(
-                        title = "Untagged",
-                        count = untaggedCount,
-                        isUntagged = true,
-                        onClick = { selectedTagId = -1L }
-                    )
-                }
-
-                // User tags list - long-press a folder to drag it into a new spot.
-                items(localTags, key = { it.id }) { tag ->
-                    val tagCount = notes.count { (noteTagsMap[it.id] ?: emptyList()).any { t -> t.id == tag.id } }
+                // Folders are draggable as one list, "Untagged" included.
+                items(localFolders, key = { it.key }) { folder ->
                     ReorderableItem(
                         state = reorderableLazyListState,
-                        key = tag.id
+                        key = folder.key
                     ) { _ ->
                         val haptic = LocalHapticFeedback.current
                         val interactionSource = remember { MutableInteractionSource() }
@@ -477,17 +482,40 @@ fun NotesScreen(
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             },
                             onDragStopped = {
-                                onReorderTags(localTags)
+                                val slot = localFolders.indexOfFirst { it is FolderEntry.Untagged }
+                                if (slot >= 0) {
+                                    untaggedSlot = slot
+                                    FolderOrderStore.setUntaggedIndex(context, slot)
+                                }
+                                onReorderTags(
+                                    localFolders.mapNotNull { (it as? FolderEntry.Tagged)?.tag }
+                                )
                             }
                         )
 
-                        TagCategoryCard(
-                            title = tag.name,
-                            count = tagCount,
-                            isUntagged = false,
-                            onClick = { selectedTagId = tag.id },
-                            modifier = handleModifier
-                        )
+                        when (folder) {
+                            is FolderEntry.Untagged -> TagCategoryCard(
+                                title = "Untagged",
+                                count = untaggedCount,
+                                isUntagged = true,
+                                onClick = { selectedTagId = -1L },
+                                modifier = handleModifier
+                            )
+
+                            is FolderEntry.Tagged -> {
+                                val tag = folder.tag
+                                val tagCount = notes.count {
+                                    (noteTagsMap[it.id] ?: emptyList()).any { t -> t.id == tag.id }
+                                }
+                                TagCategoryCard(
+                                    title = tag.name,
+                                    count = tagCount,
+                                    isUntagged = false,
+                                    onClick = { selectedTagId = tag.id },
+                                    modifier = handleModifier
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -611,6 +639,30 @@ fun NotesScreen(
     if (showAboutDialog) {
         AboutDialog(onDismiss = { showAboutDialog = false })
     }
+}
+
+/** A row in the tag folder list: either a real tag or the synthetic "Untagged". */
+private sealed interface FolderEntry {
+    val key: Any
+
+    object Untagged : FolderEntry {
+        override val key: Any get() = "folder_untagged"
+    }
+
+    data class Tagged(val tag: Tag) : FolderEntry {
+        override val key: Any get() = tag.id
+    }
+}
+
+/** Places "Untagged" at [untaggedSlot] among the tags. */
+private fun buildFolderEntries(tags: List<Tag>, untaggedSlot: Int): List<FolderEntry> {
+    val slot = untaggedSlot.coerceIn(0, tags.size)
+    val entries = ArrayList<FolderEntry>(tags.size + 1)
+    for (index in 0..tags.size) {
+        if (index == slot) entries.add(FolderEntry.Untagged)
+        if (index < tags.size) entries.add(FolderEntry.Tagged(tags[index]))
+    }
+    return entries
 }
 
 /**

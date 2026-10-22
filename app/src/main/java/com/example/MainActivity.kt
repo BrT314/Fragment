@@ -185,11 +185,13 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                             notes = notes,
                             tags = tags,
                             noteTagsMap = noteTagsMap,
+                            noteEditorOpen = noteEditorState.isOpen,
                             onNoteClick = { viewModel.openEditNote(it) },
                             onTogglePin = { viewModel.toggleNotePin(it) },
                             onDeleteNote = { viewModel.deleteNote(it) },
                             onReorderNotes = { viewModel.reorderNotes(it) },
                             onReorderTags = { viewModel.reorderTags(it) },
+                            onActiveTagChange = { viewModel.setActiveTagFilter(it) },
                             onAddNote = { tagIds -> viewModel.openCreateNote(tagIds) }
                         )
                     }
