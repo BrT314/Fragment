@@ -104,7 +104,7 @@ fun DataScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    var exportFormat by remember { mutableStateOf("md") } // "md" or "txt"
+    var exportFormat by remember { mutableStateOf("txt") } // "md" or "txt"
     var isExporting by remember { mutableStateOf(false) }
     var exportSuccessMessage by remember { mutableStateOf<String?>(null) }
     var exportFailed by remember { mutableStateOf(false) }
@@ -291,15 +291,15 @@ fun DataScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FormatPill(
-                        title = "Markdown (.md)",
-                        isSelected = exportFormat == "md",
-                        onClick = { exportFormat = "md" },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FormatPill(
                         title = "Plain Text (.txt)",
                         isSelected = exportFormat == "txt",
                         onClick = { exportFormat = "txt" },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FormatPill(
+                        title = "Markdown (.md)",
+                        isSelected = exportFormat == "md",
+                        onClick = { exportFormat = "md" },
                         modifier = Modifier.weight(1f)
                     )
                 }
