@@ -216,9 +216,13 @@ fun NotesScreen(
         }
     }
 
-    LaunchedEffect(tags, untaggedSlot) {
+    // Rebuild the folder list when the tags change (a drag persisted, a tag was
+    // added/renamed). The slot is read through a state holder so dropping the
+    // Untagged card does not trigger a rebuild from the not-yet-updated tag order.
+    val currentUntaggedSlot by rememberUpdatedState(untaggedSlot)
+    LaunchedEffect(tags) {
         if (!reorderableLazyListState.isAnyItemDragging) {
-            localFolders = buildFolderEntries(tags, untaggedSlot)
+            localFolders = buildFolderEntries(tags, currentUntaggedSlot)
         }
     }
 
