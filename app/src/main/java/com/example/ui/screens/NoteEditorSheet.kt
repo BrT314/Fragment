@@ -95,31 +95,65 @@ fun NoteEditorSheet(
     onDeleteTag: (Long) -> Unit = {},
     onAutoSave: (title: String, content: String, isPinned: Boolean, tagIds: List<Long>) -> Unit = { _, _, _, _ -> }
 ) {
-    var title by remember {
-        mutableStateOf(if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: "")
-    }
-    var content by remember { mutableStateOf(noteToEdit?.content ?: "") }
-    var isPinned by remember { mutableStateOf(noteToEdit?.isPinned ?: false) }
-    var selectedTagIds by remember(initialSelectedTagIds) {
-        mutableStateOf(initialSelectedTagIds)
-    }
+    var title by remember { mutableStateOf("") }
+    var content by remember { mutableStateOf("") }
+    var isPinned by remember { mutableStateOf(false) }
+    var selectedTagIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var isTagDialogOpen by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
-    // Track the note ID we are currently editing so when auto-save assigns an ID to a new note,
-    // we don't reset the user's cursor or typed text.
-    var activeEditingNoteId by remember(isOpen) { mutableStateOf(noteToEdit?.id) }
+    // sessionNoteId: the ID of the note loaded at the start of this editing session.
+    // We use this to distinguish "auto-save just assigned an ID to a brand-new note"
+    // (should NOT reload) from "user opened a different note" (should reload).
+    var sessionNoteId by remember { mutableStateOf<Long?>(null) }
 
-    LaunchedEffect(isOpen, noteToEdit?.id) {
-        if (isOpen && noteToEdit?.id != activeEditingNoteId) {
-            activeEditingNoteId = noteToEdit?.id
+    // Primary load: fires once when the editor transitions from closed → open,
+    // and also fires if the editor is closed while the composable stays alive.
+    // Using LaunchedEffect (not in-composition mutation) keeps this legal in Compose.
+    LaunchedEffect(isOpen) {
+        if (isOpen) {
             title = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
             content = noteToEdit?.content ?: ""
             isPinned = noteToEdit?.isPinned ?: false
             selectedTagIds = initialSelectedTagIds
             isTagDialogOpen = false
             showDeleteDialog = false
+            sessionNoteId = noteToEdit?.id
+        } else {
+            sessionNoteId = null
         }
+    }
+
+    // Secondary load: handles two cases while the editor is already open —
+    //   1. User switches to a genuinely different note → reload everything.
+    //   2. Auto-save just persisted a brand-new note and assigned it a DB ID →
+    //      record the new ID so we don't reload on the next recomposition,
+    //      but do NOT reset the user's in-progress text.
+    LaunchedEffect(noteToEdit?.id) {
+        if (!isOpen) return@LaunchedEffect
+        val newId = noteToEdit?.id
+        when {
+            // Different note selected while editor is open
+            newId != null && sessionNoteId != null && newId != sessionNoteId -> {
+                title = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
+                content = noteToEdit?.content ?: ""
+                isPinned = noteToEdit?.isPinned ?: false
+                selectedTagIds = initialSelectedTagIds
+                isTagDialogOpen = false
+                showDeleteDialog = false
+                sessionNoteId = newId
+            }
+            // Auto-save just assigned an ID to a previously-unsaved (new) note
+            newId != null && sessionNoteId == null -> {
+                sessionNoteId = newId
+            }
+        }
+    }
+
+    // Keep tag selection in sync when a tag is deleted from outside the editor.
+    // Only updates selectedTagIds — does not touch title / content / isPinned.
+    LaunchedEffect(initialSelectedTagIds) {
+        if (isOpen) selectedTagIds = initialSelectedTagIds
     }
 
     // Auto-save every 10 seconds while the editor is open
@@ -169,12 +203,6 @@ fun NoteEditorSheet(
                    animationSpec = tween(180)
                )
     ) {
-        // Deleting a tag updates the selected ids from outside; keep any text the
-        // user has already typed instead of reloading the whole editor.
-        LaunchedEffect(initialSelectedTagIds) {
-            selectedTagIds = initialSelectedTagIds
-        }
-
         Surface(
             modifier = Modifier
                 .fillMaxSize()
