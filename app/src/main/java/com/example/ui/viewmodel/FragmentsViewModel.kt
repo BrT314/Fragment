@@ -312,6 +312,116 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun autoSaveNote(
+        title: String,
+        content: String,
+        isPinned: Boolean,
+        tagIds: List<Long> = emptyList()
+    ) {
+        viewModelScope.launch {
+            val trimmedTitle = title.trim()
+            val trimmedContent = content.trim()
+
+            if (trimmedTitle.isEmpty() && trimmedContent.isEmpty()) {
+                return@launch
+            }
+
+            val finalTitle = trimmedTitle
+            val currentNote = _noteEditorState.value.note
+            val now = System.currentTimeMillis()
+
+            if (currentNote == null) {
+                val allNotes = repository.getAllNotesList()
+                val pinned = allNotes.filter { it.isPinned }
+                val unpinned = allNotes.filter { !it.isPinned }
+
+                val noteId = repository.insertNoteWithTags(
+                    Note(
+                        title = finalTitle,
+                        content = trimmedContent,
+                        updatedAt = now,
+                        isPinned = isPinned,
+                        orderIndex = 0
+                    ),
+                    tagIds
+                )
+
+                val updatedOthers = if (isPinned) {
+                    pinned.mapIndexed { index, n -> n.copy(orderIndex = index + 1) }
+                } else {
+                    unpinned.mapIndexed { index, n -> n.copy(orderIndex = index + 1) }
+                }
+                if (updatedOthers.isNotEmpty()) {
+                    repository.updateNotes(updatedOthers)
+                }
+
+                val savedNote = Note(
+                    id = noteId,
+                    title = finalTitle,
+                    content = trimmedContent,
+                    updatedAt = now,
+                    isPinned = isPinned,
+                    orderIndex = 0
+                )
+                _noteEditorState.value = _noteEditorState.value.copy(
+                    note = savedNote,
+                    tagIds = tagIds
+                )
+            } else {
+                val currentTags = repository.getTagsForNoteList(currentNote.id).map { it.id }
+                val tagsUnchanged = currentTags.sorted() == tagIds.sorted()
+                if (currentNote.title == finalTitle &&
+                    currentNote.content == trimmedContent &&
+                    currentNote.isPinned == isPinned &&
+                    tagsUnchanged
+                ) {
+                    return@launch
+                }
+
+                if (currentNote.isPinned != isPinned) {
+                    val allNotes = repository.getAllNotesList().filter { it.id != currentNote.id }
+                    val currentPinned = allNotes.filter { it.isPinned }
+                    val currentUnpinned = allNotes.filter { !it.isPinned }
+
+                    val updatedCurrent = currentNote.copy(
+                        title = finalTitle,
+                        content = trimmedContent,
+                        updatedAt = now,
+                        isPinned = isPinned,
+                        orderIndex = 0
+                    )
+
+                    val (newPinned, newUnpinned) = if (isPinned) {
+                        (listOf(updatedCurrent) + currentPinned) to currentUnpinned
+                    } else {
+                        currentPinned to (listOf(updatedCurrent) + currentUnpinned)
+                    }
+
+                    val allToUpdate = newPinned.mapIndexed { idx, n -> n.copy(orderIndex = idx) } +
+                            newUnpinned.mapIndexed { idx, n -> n.copy(orderIndex = idx) }
+                    repository.updateNotes(allToUpdate)
+                    repository.setNoteTags(currentNote.id, tagIds)
+                    _noteEditorState.value = _noteEditorState.value.copy(
+                        note = updatedCurrent,
+                        tagIds = tagIds
+                    )
+                } else {
+                    val updatedCurrent = currentNote.copy(
+                        title = finalTitle,
+                        content = trimmedContent,
+                        updatedAt = now,
+                        isPinned = isPinned
+                    )
+                    repository.updateNoteWithTags(updatedCurrent, tagIds)
+                    _noteEditorState.value = _noteEditorState.value.copy(
+                        note = updatedCurrent,
+                        tagIds = tagIds
+                    )
+                }
+            }
+        }
+    }
+
     // Backwards-compatibility overload
     fun saveNote(title: String, content: String, isPinned: Boolean) {
         saveNote(title, content, isPinned, _noteEditorState.value.tagIds)

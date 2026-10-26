@@ -13,6 +13,7 @@ interface FragmentsContextType {
   openEditNote: (note: Note) => void;
   closeNoteEditor: () => void;
   saveNote: (title: string, content: string, isPinned: boolean, tagIds?: string[]) => void;
+  autoSaveNote: (title: string, content: string, isPinned: boolean, tagIds?: string[]) => void;
   deleteNote: (note: Note) => void;
   toggleNotePin: (note: Note) => void;
   reorderNotes: (orderedNotes: Note[]) => void;
@@ -472,6 +473,83 @@ export const FragmentsProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     closeNoteEditor();
   }, [noteEditorState.note, closeNoteEditor]);
 
+  const autoSaveNote = useCallback((
+    title: string,
+    content: string,
+    isPinned: boolean,
+    tagIds?: string[]
+  ) => {
+    const currentNote = noteEditorState.note;
+    const trimmedTitle = title.trim();
+    const trimmedContent = content.trim();
+
+    if (!trimmedTitle && !trimmedContent) {
+      return;
+    }
+
+    const finalTitle = trimmedTitle;
+    const finalTagIds = tagIds !== undefined ? tagIds : (currentNote?.tagIds || []);
+    const now = Date.now();
+
+    if (!currentNote) {
+      const newNote: Note = {
+        id: now,
+        title: finalTitle,
+        content: trimmedContent,
+        updatedAt: now,
+        isPinned,
+        orderIndex: 0,
+        tagIds: finalTagIds
+      };
+
+      setNotes(prevNotes => {
+        const pinned = prevNotes.filter(n => n.isPinned);
+        const unpinned = prevNotes.filter(n => !n.isPinned);
+        if (isPinned) {
+          const updatedOthers = pinned.map((n, i) => ({ ...n, orderIndex: i + 1 }));
+          return [newNote, ...updatedOthers, ...unpinned];
+        } else {
+          const updatedOthers = unpinned.map((n, i) => ({ ...n, orderIndex: i + 1 }));
+          return [...pinned, newNote, ...updatedOthers];
+        }
+      });
+
+      setNoteEditorState(prev => ({
+        ...prev,
+        note: newNote,
+        initialTagIds: finalTagIds
+      }));
+    } else {
+      if (
+        currentNote.title === finalTitle &&
+        currentNote.content === trimmedContent &&
+        currentNote.isPinned === isPinned &&
+        JSON.stringify(currentNote.tagIds || []) === JSON.stringify(finalTagIds)
+      ) {
+        return;
+      }
+
+      const updatedCurrent: Note = {
+        ...currentNote,
+        title: finalTitle,
+        content: trimmedContent,
+        updatedAt: now,
+        isPinned,
+        tagIds: finalTagIds
+      };
+
+      setNotes(prevNotes =>
+        prevNotes.map(n => (n.id === currentNote.id ? updatedCurrent : n))
+      );
+
+      setNoteEditorState(prev => ({
+        ...prev,
+        note: updatedCurrent,
+        initialTagIds: finalTagIds
+      }));
+    }
+  }, [noteEditorState.note]);
+
   const deleteNote = useCallback((note: Note) => {
     setNotes(prev => prev.filter(n => n.id !== note.id));
     if (noteEditorState.note?.id === note.id) {
@@ -629,6 +707,7 @@ export const FragmentsProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         openEditNote,
         closeNoteEditor,
         saveNote,
+        autoSaveNote,
         deleteNote,
         toggleNotePin,
         reorderNotes,

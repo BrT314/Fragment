@@ -241,6 +241,9 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
             },
             onDeleteTag = { tagId ->
                 viewModel.deleteTag(tagId)
+            },
+            onAutoSave = { title, content, isPinned, tagIds ->
+                viewModel.autoSaveNote(title, content, isPinned, tagIds)
             }
         )
 

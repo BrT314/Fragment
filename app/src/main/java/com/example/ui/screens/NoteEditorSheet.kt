@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.delay
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -91,10 +92,60 @@ fun NoteEditorSheet(
         onSave(t, c, p)
     },
     onCreateTag: (String) -> Tag = { Tag(name = it) },
-    onDeleteTag: (Long) -> Unit = {}
+    onDeleteTag: (Long) -> Unit = {},
+    onAutoSave: (title: String, content: String, isPinned: Boolean, tagIds: List<Long>) -> Unit = { _, _, _, _ -> }
 ) {
-    BackHandler(enabled = isOpen) {
+    var title by remember {
+        mutableStateOf(if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: "")
+    }
+    var content by remember { mutableStateOf(noteToEdit?.content ?: "") }
+    var isPinned by remember { mutableStateOf(noteToEdit?.isPinned ?: false) }
+    var selectedTagIds by remember(initialSelectedTagIds) {
+        mutableStateOf(initialSelectedTagIds)
+    }
+    var isTagDialogOpen by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
+    // Track the note ID we are currently editing so when auto-save assigns an ID to a new note,
+    // we don't reset the user's cursor or typed text.
+    var activeEditingNoteId by remember(isOpen) { mutableStateOf(noteToEdit?.id) }
+
+    LaunchedEffect(isOpen, noteToEdit?.id) {
+        if (isOpen && noteToEdit?.id != activeEditingNoteId) {
+            activeEditingNoteId = noteToEdit?.id
+            title = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
+            content = noteToEdit?.content ?: ""
+            isPinned = noteToEdit?.isPinned ?: false
+            selectedTagIds = initialSelectedTagIds
+            isTagDialogOpen = false
+            showDeleteDialog = false
+        }
+    }
+
+    // Auto-save every 10 seconds while the editor is open
+    LaunchedEffect(isOpen) {
+        if (!isOpen) return@LaunchedEffect
+        while (true) {
+            delay(10_000L)
+            val trimmedTitle = title.trim()
+            val trimmedContent = content.trim()
+            if (trimmedTitle.isNotEmpty() || trimmedContent.isNotEmpty()) {
+                onAutoSave(title, content, isPinned, selectedTagIds)
+            }
+        }
+    }
+
+    val handleDismissWithAutoSave = {
+        val trimmedTitle = title.trim()
+        val trimmedContent = content.trim()
+        if (trimmedTitle.isNotEmpty() || trimmedContent.isNotEmpty()) {
+            onAutoSave(title, content, isPinned, selectedTagIds)
+        }
         onDismiss()
+    }
+
+    BackHandler(enabled = isOpen) {
+        handleDismissWithAutoSave()
     }
 
     AnimatedVisibility(
@@ -118,26 +169,6 @@ fun NoteEditorSheet(
                    animationSpec = tween(180)
                )
     ) {
-        var title by remember(noteToEdit) {
-            mutableStateOf(if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: "")
-        }
-        var content by remember(noteToEdit) { mutableStateOf(noteToEdit?.content ?: "") }
-        var isPinned by remember(noteToEdit) { mutableStateOf(noteToEdit?.isPinned ?: false) }
-        var selectedTagIds by remember(noteToEdit, initialSelectedTagIds) {
-            mutableStateOf(initialSelectedTagIds)
-        }
-        var isTagDialogOpen by remember { mutableStateOf(false) }
-        var showDeleteDialog by remember { mutableStateOf(false) }
-
-        LaunchedEffect(noteToEdit) {
-            title = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
-            content = noteToEdit?.content ?: ""
-            isPinned = noteToEdit?.isPinned ?: false
-            selectedTagIds = initialSelectedTagIds
-            isTagDialogOpen = false
-            showDeleteDialog = false
-        }
-
         // Deleting a tag updates the selected ids from outside; keep any text the
         // user has already typed instead of reloading the whole editor.
         LaunchedEffect(initialSelectedTagIds) {
@@ -166,7 +197,7 @@ fun NoteEditorSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = handleDismissWithAutoSave,
                         modifier = Modifier
                             .size(44.dp)
                             .testTag("note_back_button")

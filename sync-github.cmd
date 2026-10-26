@@ -20,13 +20,9 @@ REM ---------------------------------------------------------------------------
 setlocal
 cd /d "%~dp0"
 
-set "GIT=D:\AndroidToolchain\git\cmd\git.exe"
-if not exist "%GIT%" (
-  echo ERROR: git not found at %GIT%
-  echo Edit this file and point GIT at your git.exe, or reinstall the toolchain.
-  pause
-  exit /b 1
-)
+set "GIT=C:\Program Files\Git\cmd\git.exe"
+if not exist "%GIT%" set "GIT=D:\AndroidToolchain\git\cmd\git.exe"
+if not exist "%GIT%" set "GIT=git.exe"
 
 set "MSG=%~1"
 if "%MSG%"=="" set "MSG=Update from local machine"

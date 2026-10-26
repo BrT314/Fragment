@@ -22,22 +22,39 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   onSave,
   onDelete
 }) => {
-  const { tags, createTag, deleteTag } = useFragments();
+  const { tags, createTag, deleteTag, autoSaveNote } = useFragments();
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [isPinned, setIsPinned] = useState(false);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [isTagModalOpen, setIsTagModalOpen] = useState(false);
+  const [activeEditingNoteId, setActiveEditingNoteId] = useState<number | null>(noteToEdit?.id || null);
 
   useEffect(() => {
     if (isOpen) {
-      setTitle(noteToEdit?.title === 'Untitled' ? '' : noteToEdit?.title || '');
-      setContent(noteToEdit?.content || '');
-      setIsPinned(noteToEdit?.isPinned || false);
-      setSelectedTagIds(noteToEdit?.tagIds || initialTagIds || []);
+      if (noteToEdit?.id !== activeEditingNoteId) {
+        setActiveEditingNoteId(noteToEdit?.id || null);
+        setTitle(noteToEdit?.title === 'Untitled' ? '' : noteToEdit?.title || '');
+        setContent(noteToEdit?.content || '');
+        setIsPinned(noteToEdit?.isPinned || false);
+        setSelectedTagIds(noteToEdit?.tagIds || initialTagIds || []);
+      }
       setIsTagModalOpen(false);
     }
-  }, [isOpen, noteToEdit, initialTagIds]);
+  }, [isOpen, noteToEdit?.id, initialTagIds]);
+
+  // Auto-save every 10 seconds while the editor is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const interval = setInterval(() => {
+      const trimmedTitle = title.trim();
+      const trimmedContent = content.trim();
+      if (trimmedTitle || trimmedContent) {
+        autoSaveNote(title, content, isPinned, selectedTagIds);
+      }
+    }, 10000);
+    return () => clearInterval(interval);
+  }, [isOpen, title, content, isPinned, selectedTagIds, autoSaveNote]);
 
   if (!isOpen) return null;
 
@@ -46,6 +63,11 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   };
 
   const handleDismiss = () => {
+    const trimmedTitle = title.trim();
+    const trimmedContent = content.trim();
+    if (trimmedTitle || trimmedContent) {
+      autoSaveNote(title, content, isPinned, selectedTagIds);
+    }
     setIsTagModalOpen(false);
     onDismiss();
   };
