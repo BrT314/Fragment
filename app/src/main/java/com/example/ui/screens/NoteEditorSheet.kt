@@ -37,6 +37,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -68,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -430,40 +432,43 @@ fun NoteEditorSheet(
 
                     // Content input grows with the text instead of scrolling inside
                     // its own box, so the page keeps scrolling however long the note.
-                    // BringIntoViewRequester + onTextLayout ensure the cursor row stays
-                    // visible above the software keyboard as the user types.
-                    OutlinedTextField(
+                    // BasicTextField (not OutlinedTextField) is required here: only it
+                    // exposes onTextLayout, which is what lets us compute the cursor
+                    // row and ask the parent scroll container to keep it above the
+                    // software keyboard. Styling is transparent either way.
+                    BasicTextField(
                         value = contentValue,
                         onValueChange = { newValue ->
                             contentValue = newValue
                             scrollToCursor()
                         },
                         onTextLayout = { contentLayoutResult = it },
-                        placeholder = {
-                            Text(
-                                text = "Write your thought...",
-                                fontSize = 16.sp,
-                                lineHeight = 26.sp,
-                                color = CharcoalTertiary
-                            )
-                        },
                         textStyle = TextStyle(
                             fontSize = 16.sp,
                             lineHeight = 26.sp,
                             color = CharcoalPrimary
                         ),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent
-                        ),
+                        cursorBrush = SolidColor(AmberAccent),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 240.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                             .bringIntoViewRequester(contentBringIntoView)
                             .onFocusChanged { if (it.isFocused) scrollToCursor() }
-                            .testTag("note_content_input")
+                            .testTag("note_content_input"),
+                        decorationBox = { innerTextField ->
+                            Box {
+                                if (contentValue.text.isEmpty()) {
+                                    Text(
+                                        text = "Write your thought...",
+                                        fontSize = 16.sp,
+                                        lineHeight = 26.sp,
+                                        color = CharcoalTertiary
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        }
                     )
 
                     // Extra room at the end: about half a screen of scroll, so the
