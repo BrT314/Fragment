@@ -1,10 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 64dp keeps the glyph inside the adaptive icon's safe circle while the
-         white background layer fills the rest. -->
-    <item
-        android:width="64dp"
-        android:height="64dp"
-        android:drawable="@drawable/ic_fragment_logo_glyph"
-        android:gravity="center" />
-</layer-list>
+{"name":"ic_launcher_foreground.xml","path":"app/src/main/res/drawable/ic_launcher_foreground.xml","sha":"f332686c91f4b37518f3b8167380eea6a27e4fc3","size":292,"url":"https://api.github.com/repos/BrT314/Fragment/contents/app/src/main/res/drawable/ic_launcher_foreground.xml?ref=4fd685c4771cc7ee405013c1eada49a0677e20fa","html_url":"https://github.com/BrT314/Fragment/blob/4fd685c4771cc7ee405013c1eada49a0677e20fa/app/src/main/res/drawable/ic_launcher_foreground.xml","git_url":"https://api.github.com/repos/BrT314/Fragment/git/blobs/f332686c91f4b37518f3b8167380eea6a27e4fc3","download_url":"https://raw.githubusercontent.com/BrT314/Fragment/4fd685c4771cc7ee405013c1eada49a0677e20fa/app/src/main/res/drawable/ic_launcher_foreground.xml?token=CGI2R224DONE4IHZ4KAXGKDK35OHFAA","type":"file","content":"PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPGxheWVy\nLWxpc3QgeG1sbnM6YW5kcm9pZD0iaHR0cDovL3NjaGVtYXMuYW5kcm9pZC5j\nb20vYXBrL3Jlcy9hbmRyb2lkIj4KICAgIDxpdGVtCiAgICAgICAgYW5kcm9p\nZDp3aWR0aD0iNzJkcCIKICAgICAgICBhbmRyb2lkOmhlaWdodD0iNzJkcCIK\nICAgICAgICBhbmRyb2lkOmRyYXdhYmxlPSJAZHJhd2FibGUvaWNfZnJhZ21l\nbnRzX2NhbGxpZ3JhcGh5IgogICAgICAgIGFuZHJvaWQ6Z3Jhdml0eT0iY2Vu\ndGVyIiAvPgo8L2xheWVyLWxpc3Q+Cg==\n","encoding":"base64","_links":{"self":"https://api.github.com/repos/BrT314/Fragment/contents/app/src/main/res/drawable/ic_launcher_foreground.xml?ref=4fd685c4771cc7ee405013c1eada49a0677e20fa","git":"https://api.github.com/repos/BrT314/Fragment/git/blobs/f332686c91f4b37518f3b8167380eea6a27e4fc3","html":"https://github.com/BrT314/Fragment/blob/4fd685c4771cc7ee405013c1eada49a0677e20fa/app/src/main/res/drawable/ic_launcher_foreground.xml"}}
