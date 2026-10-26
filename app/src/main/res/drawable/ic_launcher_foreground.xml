@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 64dp keeps the glyph inside the adaptive icon's safe circle while the
+         white background layer fills the rest. -->
     <item
-        android:width="72dp"
-        android:height="72dp"
-        android:drawable="@drawable/ic_fragments_calligraphy"
+        android:width="64dp"
+        android:height="64dp"
+        android:drawable="@drawable/ic_fragment_logo_glyph"
         android:gravity="center" />
 </layer-list>

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -312,14 +313,14 @@ fun NotesScreen(
                                     modifier = Modifier.testTag("notes_page_title")
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                // The calligraphy mark itself, no frame around it:
+                                // The new square logo (white tile + calligraphy),
                                 // tap to read the version and the author.
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_fragment_glyph),
+                                Image(
+                                    painter = painterResource(R.drawable.ic_fragment_logo),
                                     contentDescription = "About Fragment",
-                                    tint = CharcoalPrimary,
                                     modifier = Modifier
-                                        .size(width = 26.dp, height = 28.dp)
+                                        .size(26.dp)
+                                        .clip(RoundedCornerShape(6.dp))
                                         .clickable { showAboutDialog = true }
                                         .testTag("about_button")
                                 )
@@ -722,12 +723,13 @@ private fun AboutDialog(onDismiss: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 26.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // The mark sits on the plain background: no badge, no border.
-                Icon(
-                    painter = painterResource(R.drawable.ic_fragment_mark),
+                // The app logo exactly as supplied: a white tile with the mark.
+                Image(
+                    painter = painterResource(R.drawable.ic_fragment_logo),
                     contentDescription = null,
-                    tint = CharcoalPrimary,
-                    modifier = Modifier.size(width = 76.dp, height = 74.dp)
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clip(RoundedCornerShape(22.dp))
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))
