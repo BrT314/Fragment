@@ -1,1 +1,11 @@
-{"name":"ic_launcher_background.xml","path":"app/src/main/res/drawable/ic_launcher_background.xml","sha":"c397041d63fbfa5322c2d9c27ce00b357b1119dc","size":331,"url":"https://api.github.com/repos/BrT314/Fragment/contents/app/src/main/res/drawable/ic_launcher_background.xml?ref=4fd685c4771cc7ee405013c1eada49a0677e20fa","html_url":"https://github.com/BrT314/Fragment/blob/4fd685c4771cc7ee405013c1eada49a0677e20fa/app/src/main/res/drawable/ic_launcher_background.xml","git_url":"https://api.github.com/repos/BrT314/Fragment/git/blobs/c397041d63fbfa5322c2d9c27ce00b357b1119dc","download_url":"https://raw.githubusercontent.com/BrT314/Fragment/4fd685c4771cc7ee405013c1eada49a0677e20fa/app/src/main/res/drawable/ic_launcher_background.xml?token=CGI2R27Y7NRQ7JOV4OAK73LK35N7PAA","type":"file","content":"PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPHZlY3Rv\nciB4bWxuczphbmRyb2lkPSJodHRwOi8vc2NoZW1hcy5hbmRyb2lkLmNvbS9h\ncGsvcmVzL2FuZHJvaWQiCiAgICBhbmRyb2lkOndpZHRoPSIxMDhkcCIKICAg\nIGFuZHJvaWQ6aGVpZ2h0PSIxMDhkcCIKICAgIGFuZHJvaWQ6dmlld3BvcnRX\naWR0aD0iMTA4IgogICAgYW5kcm9pZDp2aWV3cG9ydEhlaWdodD0iMTA4Ij4K\nICAgIDxwYXRoCiAgICAgICAgYW5kcm9pZDpmaWxsQ29sb3I9IiNGOEY2RjIi\nCiAgICAgICAgYW5kcm9pZDpwYXRoRGF0YT0iTTAsMGgxMDh2MTA4aC0xMDh6\nIiAvPgo8L3ZlY3Rvcj4KCg==\n","encoding":"base64","_links":{"self":"https://api.github.com/repos/BrT314/Fragment/contents/app/src/main/res/drawable/ic_launcher_background.xml?ref=4fd685c4771cc7ee405013c1eada49a0677e20fa","git":"https://api.github.com/repos/BrT314/Fragment/git/blobs/c397041d63fbfa5322c2d9c27ce00b357b1119dc","html":"https://github.com/BrT314/Fragment/blob/4fd685c4771cc7ee405013c1eada49a0677e20fa/app/src/main/res/drawable/ic_launcher_background.xml"}}
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F8F6F2"
+        android:pathData="M0,0h108v108h-108z" />
+</vector>
+
