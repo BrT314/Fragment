@@ -51,18 +51,11 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
-        <!--
-            adjustResize is what delivers the IME insets to the window: with
-            enableEdgeToEdge() the window is never resized by the system, so
-            Modifier.imePadding() only receives a non-zero keyboard inset (and the
-            note editor can lift the caret above the keyboard) when this is set.
-        -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
-            android:theme="@style/Theme.MyApplication"
-            android:windowSoftInputMode="adjustResize">
+            android:theme="@style/Theme.MyApplication">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 

@@ -1,12 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 56dp keeps the whole calligraphy inside the adaptive icon's 72dp
-         safe circle; at 72dp the outer strokes were clipped by the mask,
-         which showed up as a cropped fragment in the toast icon. -->
     <item
-        android:width="56dp"
-        android:height="56dp"
+        android:width="72dp"
+        android:height="72dp"
         android:drawable="@drawable/ic_fragments_calligraphy"
         android:gravity="center" />
 </layer-list>
-
