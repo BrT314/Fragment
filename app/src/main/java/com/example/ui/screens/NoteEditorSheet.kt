@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -12,6 +13,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,14 +61,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Note
@@ -78,7 +86,7 @@ import com.example.ui.theme.DividerColor
 import com.example.ui.theme.WarmBackground
 import com.example.util.DateUtils
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun NoteEditorSheet(
     isOpen: Boolean,
@@ -96,11 +104,33 @@ fun NoteEditorSheet(
     onAutoSave: (title: String, content: String, isPinned: Boolean, tagIds: List<Long>) -> Unit = { _, _, _, _ -> }
 ) {
     var title by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
+    // TextFieldValue tracks cursor / selection position so we can scroll to it.
+    var contentValue by remember { mutableStateOf(TextFieldValue("")) }
     var isPinned by remember { mutableStateOf(false) }
     var selectedTagIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var isTagDialogOpen by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+
+    // Used to scroll the content field's cursor into the visible area when the
+    // keyboard appears or while the user types anywhere in a long note.
+    val contentBringIntoView = remember { BringIntoViewRequester() }
+    var contentLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val scope = rememberCoroutineScope()
+
+    // Scroll so that the cursor line is visible inside the parent scroll container.
+    // Called on every keystroke and on focus gain.
+    fun scrollToCursor() {
+        scope.launch {
+            val layout = contentLayoutResult ?: return@launch
+            val cursorPos = contentValue.selection.end
+                .coerceIn(0, layout.layoutInput.text.length)
+            try {
+                contentBringIntoView.bringIntoView(layout.getCursorRect(cursorPos))
+            } catch (_: Exception) {
+                contentBringIntoView.bringIntoView()
+            }
+        }
+    }
 
     // sessionNoteId: the ID of the note loaded at the start of this editing session.
     // We use this to distinguish "auto-save just assigned an ID to a brand-new note"
@@ -113,7 +143,7 @@ fun NoteEditorSheet(
     LaunchedEffect(isOpen) {
         if (isOpen) {
             title = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
-            content = noteToEdit?.content ?: ""
+            contentValue = TextFieldValue(noteToEdit?.content ?: "")
             isPinned = noteToEdit?.isPinned ?: false
             selectedTagIds = initialSelectedTagIds
             isTagDialogOpen = false
@@ -136,7 +166,7 @@ fun NoteEditorSheet(
             // Different note selected while editor is open
             newId != null && sessionNoteId != null && newId != sessionNoteId -> {
                 title = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
-                content = noteToEdit?.content ?: ""
+                contentValue = TextFieldValue(noteToEdit?.content ?: "")
                 isPinned = noteToEdit?.isPinned ?: false
                 selectedTagIds = initialSelectedTagIds
                 isTagDialogOpen = false
@@ -162,18 +192,18 @@ fun NoteEditorSheet(
         while (true) {
             delay(10_000L)
             val trimmedTitle = title.trim()
-            val trimmedContent = content.trim()
+            val trimmedContent = contentValue.text.trim()
             if (trimmedTitle.isNotEmpty() || trimmedContent.isNotEmpty()) {
-                onAutoSave(title, content, isPinned, selectedTagIds)
+                onAutoSave(title, contentValue.text, isPinned, selectedTagIds)
             }
         }
     }
 
     val handleDismissWithAutoSave = {
         val trimmedTitle = title.trim()
-        val trimmedContent = content.trim()
+        val trimmedContent = contentValue.text.trim()
         if (trimmedTitle.isNotEmpty() || trimmedContent.isNotEmpty()) {
-            onAutoSave(title, content, isPinned, selectedTagIds)
+            onAutoSave(title, contentValue.text, isPinned, selectedTagIds)
         }
         onDismiss()
     }
@@ -291,7 +321,7 @@ fun NoteEditorSheet(
 
                         // Save button - preserved position, spacing and interaction
                         Button(
-                            onClick = { onSaveWithTags(title, content, isPinned, selectedTagIds) },
+                            onClick = { onSaveWithTags(title, contentValue.text, isPinned, selectedTagIds) },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = AmberAccent,
                                 contentColor = Color.White
@@ -400,9 +430,15 @@ fun NoteEditorSheet(
 
                     // Content input grows with the text instead of scrolling inside
                     // its own box, so the page keeps scrolling however long the note.
+                    // BringIntoViewRequester + onTextLayout ensure the cursor row stays
+                    // visible above the software keyboard as the user types.
                     OutlinedTextField(
-                        value = content,
-                        onValueChange = { content = it },
+                        value = contentValue,
+                        onValueChange = { newValue ->
+                            contentValue = newValue
+                            scrollToCursor()
+                        },
+                        onTextLayout = { contentLayoutResult = it },
                         placeholder = {
                             Text(
                                 text = "Write your thought...",
@@ -425,6 +461,8 @@ fun NoteEditorSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 240.dp)
+                            .bringIntoViewRequester(contentBringIntoView)
+                            .onFocusChanged { if (it.isFocused) scrollToCursor() }
                             .testTag("note_content_input")
                     )
 
