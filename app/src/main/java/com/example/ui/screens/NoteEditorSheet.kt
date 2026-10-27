@@ -23,10 +23,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -70,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -117,21 +120,43 @@ fun NoteEditorSheet(
     // keyboard appears or while the user types anywhere in a long note.
     val contentBringIntoView = remember { BringIntoViewRequester() }
     var contentLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var contentFocused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    // Scroll so that the cursor line is visible inside the parent scroll container.
-    // Called on every keystroke and on focus gain.
+    // How much clear space we keep between the caret and the top edge of the
+    // keyboard. Asking the scroll container for a rect that extends past the
+    // caret is what pushes the cursor line up instead of parking it on the
+    // keyboard's edge.
+    val density = LocalDensity.current
+    val cursorSlack = with(density) { 96.dp.toPx() }
+    val imeBottom = WindowInsets.ime.getBottom(density)
+
+    // Scroll so that the cursor line is visible inside the parent scroll container,
+    // with a comfortable gap below it.
     fun scrollToCursor() {
         scope.launch {
             val layout = contentLayoutResult ?: return@launch
             val cursorPos = contentValue.selection.end
                 .coerceIn(0, layout.layoutInput.text.length)
+            val caret = layout.getCursorRect(cursorPos)
+            val target = caret.copy(bottom = caret.bottom + cursorSlack)
             try {
-                contentBringIntoView.bringIntoView(layout.getCursorRect(cursorPos))
+                contentBringIntoView.bringIntoView(target)
             } catch (_: Exception) {
                 contentBringIntoView.bringIntoView()
             }
         }
+    }
+
+    // Tapping a line moves the caret first and only then does the keyboard animate
+    // in and shrink the window, so the scroll has to run again once the IME inset
+    // has settled - otherwise the caret stays hidden until the first keystroke.
+    LaunchedEffect(imeBottom) {
+        if (imeBottom <= 0 || !contentFocused) return@LaunchedEffect
+        delay(60)
+        scrollToCursor()
+        delay(220)
+        scrollToCursor()
     }
 
     // sessionNoteId: the ID of the note loaded at the start of this editing session.
@@ -447,7 +472,10 @@ fun NoteEditorSheet(
                             .heightIn(min = 240.dp)
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                             .bringIntoViewRequester(contentBringIntoView)
-                            .onFocusChanged { if (it.isFocused) scrollToCursor() }
+                            .onFocusChanged {
+                                contentFocused = it.isFocused
+                                if (it.isFocused) scrollToCursor()
+                            }
                             .testTag("note_content_input"),
                         decorationBox = { innerTextField ->
                             Box {

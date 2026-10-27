@@ -51,11 +51,18 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
+        <!--
+            adjustResize is what makes the IME inset real: the editor is drawn
+            edge to edge, so the system never resizes the window by itself and
+            Modifier.imePadding() would otherwise receive a zero bottom inset -
+            the keyboard then covered the caret.
+        -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
-            android:theme="@style/Theme.MyApplication">
+            android:theme="@style/Theme.MyApplication"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
