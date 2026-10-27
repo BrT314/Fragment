@@ -915,7 +915,6 @@ private suspend fun exportArchive(
     zipName: String
 ): ExportOutcome? = withContext(Dispatchers.IO) {
     try {
-        val stamp = SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date())
         val ext = if (format == "md") ".md" else ".txt"
 
         val cacheDir = File(context.cacheDir, "exports").apply { mkdirs() }
@@ -940,7 +939,9 @@ private suspend fun exportArchive(
                     usedNames[key] = seen
                     val uniqueName = if (seen == 1) baseName else "$baseName ($seen)"
 
-                    zos.putNextEntry(ZipEntry("Fragment/$stamp/$folder/$uniqueName$ext"))
+                    // One level only: the tag folder sits at the archive root, so
+                    // opening the zip shows the notes grouped by tag straight away.
+                    zos.putNextEntry(ZipEntry("$folder/$uniqueName$ext"))
                     zos.write(payload)
                     zos.closeEntry()
                 }
@@ -950,7 +951,7 @@ private suspend fun exportArchive(
             // pinned state, ordering and the task list, none of which survive in
             // the per-note documents alone.
             val manifest = BackupArchive.buildManifest(notes, noteTagsMap, tags, tasks)
-            zos.putNextEntry(ZipEntry("Fragment/$stamp/${BackupArchive.MANIFEST_FILE}"))
+            zos.putNextEntry(ZipEntry(BackupArchive.MANIFEST_FILE))
             zos.write(manifest.toByteArray(Charsets.UTF_8))
             zos.closeEntry()
         }
