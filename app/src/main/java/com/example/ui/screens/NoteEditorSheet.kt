@@ -201,17 +201,10 @@ fun NoteEditorSheet(
         }
     }
 
-    val handleDismissWithAutoSave = {
-        val trimmedTitle = title.trim()
-        val trimmedContent = contentValue.text.trim()
-        if (trimmedTitle.isNotEmpty() || trimmedContent.isNotEmpty()) {
-            onAutoSave(title, contentValue.text, isPinned, selectedTagIds)
-        }
-        onDismiss()
-    }
-
+    // Leaving the editor does not save: the 10 second auto-save above is the
+    // only safety net, so dismissing never writes on its own.
     BackHandler(enabled = isOpen) {
-        handleDismissWithAutoSave()
+        onDismiss()
     }
 
     AnimatedVisibility(
@@ -257,7 +250,7 @@ fun NoteEditorSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
-                        onClick = handleDismissWithAutoSave,
+                        onClick = onDismiss,
                         modifier = Modifier
                             .size(44.dp)
                             .testTag("note_back_button")
