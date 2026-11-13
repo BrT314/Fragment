@@ -1,14 +1,23 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.ContentResolver
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,7 +33,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Attachment
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
@@ -54,18 +70,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.core.content.ContextCompat
 import com.example.data.ReminderOccurrence
 import com.example.data.Task
+import com.example.data.TaskAttachment
 import com.example.ui.components.ReminderHealthDialog
 import com.example.ui.components.ReminderReliabilityNotice
 import com.example.ui.components.TaskCustomRepeatSheet
@@ -80,8 +100,102 @@ import com.example.ui.theme.DividerColor
 import com.example.ui.theme.WarmBackground
 import com.example.util.DateUtils
 import com.example.util.ReminderDiagnostics
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 
-@OptIn(ExperimentalMaterial3Api::class)
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Returns a human-readable file size string (e.g. "44.2 KB"). */
+private fun formatFileSize(bytes: Long): String {
+    return when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
+        bytes < 1024 * 1024 * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024))
+        else -> "%.1f GB".format(bytes / (1024.0 * 1024 * 1024))
+    }
+}
+
+/** Returns a date string formatted as "yyyy/MM/dd". */
+private fun formatAttachmentDate(epochMillis: Long): String {
+    return SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date(epochMillis))
+}
+
+/** Chooses a representative icon for a given MIME type. */
+@Composable
+private fun AttachmentIcon(mimeType: String, modifier: Modifier = Modifier) {
+    val (icon, tint) = when {
+        mimeType.startsWith("image/") -> Pair(Icons.Default.Image, Color(0xFF4CAF50))
+        mimeType == "application/pdf" -> Pair(Icons.Default.PictureAsPdf, Color(0xFFE53935))
+        mimeType.contains("word") || mimeType.contains("document") ->
+            Pair(Icons.Default.Description, Color(0xFF1565C0))
+        mimeType.startsWith("text/") ->
+            Pair(Icons.AutoMirrored.Filled.InsertDriveFile, CharcoalSecondary)
+        else -> Pair(Icons.Default.Attachment, CharcoalSecondary)
+    }
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = tint,
+        modifier = modifier
+    )
+}
+
+/**
+ * Copies a file addressed by [uri] into the app's private `attachments/` directory and returns a
+ * [TaskAttachment] describing it, or `null` on failure.
+ */
+private fun copyUriToPrivateStorage(
+    uri: Uri,
+    contentResolver: ContentResolver,
+    attachmentsDir: File
+): TaskAttachment? {
+    return try {
+        // Resolve display name and size from the content resolver.
+        var displayName = "file_${System.currentTimeMillis()}"
+        var fileSize = 0L
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (cursor.moveToFirst()) {
+                if (nameIndex >= 0) displayName = cursor.getString(nameIndex) ?: displayName
+                if (sizeIndex >= 0) fileSize = cursor.getLong(sizeIndex)
+            }
+        }
+
+        val mimeType = contentResolver.getType(uri)
+            ?: MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(displayName.substringAfterLast('.', ""))
+            ?: "application/octet-stream"
+
+        // Give the copy a stable unique name so two files named "photo.jpg" don't collide.
+        val ext = displayName.substringAfterLast('.', "")
+        val safeName = if (ext.isNotEmpty()) "${UUID.randomUUID()}.$ext" else UUID.randomUUID().toString()
+        val destFile = File(attachmentsDir, safeName)
+
+        contentResolver.openInputStream(uri)?.use { input ->
+            destFile.outputStream().use { output -> input.copyTo(output) }
+        }
+
+        // If the resolver didn't give us a size, use the copied file's size.
+        if (fileSize == 0L) fileSize = destFile.length()
+
+        TaskAttachment(
+            fileName = displayName,
+            filePath = destFile.absolutePath,
+            mimeType = mimeType,
+            fileSize = fileSize
+        )
+    } catch (e: Exception) {
+        null
+    }
+}
+
+// ─── Main composable ──────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TaskEditorSheet(
     isOpen: Boolean,
@@ -92,7 +206,8 @@ fun TaskEditorSheet(
         dueTimestamp: Long?,
         reminderEnabled: Boolean,
         occurrences: List<ReminderOccurrence>,
-        notes: String?
+        notes: String?,
+        attachments: List<TaskAttachment>
     ) -> Unit,
     onDelete: (Task) -> Unit
 ) {
@@ -108,11 +223,18 @@ fun TaskEditorSheet(
         mutableStateOf(taskToEdit?.occurrences?.sortedBy { it.timestamp } ?: emptyList())
     }
     var notes by remember(taskToEdit) { mutableStateOf(taskToEdit?.notes ?: "") }
+    var attachments by remember(taskToEdit) {
+        mutableStateOf(taskToEdit?.attachments ?: emptyList())
+    }
 
     var showInfoDialog by remember { mutableStateOf(false) }
     var showTimeChooser by remember { mutableStateOf(false) }
     var showCustomRepeatSheet by remember { mutableStateOf(false) }
     var showReminderHealthDialog by remember { mutableStateOf(false) }
+    var showAddAttachmentMenu by remember { mutableStateOf(false) }
+    // Rename dialog state
+    var attachmentToRename by remember { mutableStateOf<TaskAttachment?>(null) }
+    var renameText by remember { mutableStateOf("") }
 
     // Live reminder-diagnostics state: re-read whenever the user comes back from a system screen.
     var reminderHealth by remember(context) { mutableStateOf(ReminderDiagnostics.snapshot(context)) }
@@ -127,6 +249,11 @@ fun TaskEditorSheet(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Private directory for persisted attachment copies.
+    val attachmentsDir = remember(context) {
+        File(context.filesDir, "task_attachments").also { it.mkdirs() }
+    }
+
     // Notification permission launcher for Android 13+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -134,6 +261,37 @@ fun TaskEditorSheet(
         reminderHealth = ReminderDiagnostics.snapshot(context)
         if (!isGranted) {
             // Permission denied: the reliability notice below keeps explaining the consequence.
+        }
+    }
+
+    // Launcher: pick any file from document picker
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        val attachment = copyUriToPrivateStorage(uri, context.contentResolver, attachmentsDir)
+        if (attachment != null) {
+            attachments = attachments + attachment
+        }
+    }
+
+    // Launcher: pick image from gallery
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        val attachment = copyUriToPrivateStorage(uri, context.contentResolver, attachmentsDir)
+        if (attachment != null) {
+            attachments = attachments + attachment
+        }
+    }
+
+    // READ_MEDIA_IMAGES permission launcher (Android 13+)
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            imagePickerLauncher.launch(arrayOf("image/*"))
         }
     }
 
@@ -219,7 +377,8 @@ fun TaskEditorSheet(
                                 dueTimestamp,
                                 alarmEnabled,
                                 customOccurrences,
-                                notes
+                                notes,
+                                attachments
                             )
                         },
                         enabled = title.isNotBlank(),
@@ -529,45 +688,123 @@ fun TaskEditorSheet(
             Spacer(modifier = Modifier.height(20.dp))
 
             // ==========================================
-            // SECTION 3 — NOTES
+            // SECTION 3 — ATTACHMENTS
             // ==========================================
-            Text(
-                text = "Notes",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = CharcoalSecondary,
-                letterSpacing = 0.2.sp
-            )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            // Section header row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Attachments",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CharcoalSecondary,
+                    letterSpacing = 0.2.sp
+                )
 
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                placeholder = {
+                // "+ Add" button
+                Row(
+                    modifier = Modifier
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { showAddAttachmentMenu = true }
+                        )
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Add attachment",
+                        tint = AmberAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
                     Text(
-                        text = "Anything else about this task...",
-                        fontSize = 14.sp,
+                        text = "Add",
+                        fontSize = 13.sp,
+                        color = AmberAccent,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (attachments.isEmpty()) {
+                // Empty state
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No attachments yet.",
+                        fontSize = 13.sp,
                         color = CharcoalTertiary
                     )
-                },
-                textStyle = TextStyle(
-                    fontSize = 14.sp,
-                    color = CharcoalPrimary,
-                    lineHeight = 20.sp
-                ),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent
-                ),
-                minLines = 2,
-                maxLines = 6,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("task_notes_input")
-            )
+                }
+            } else {
+                // Attachment list inside a styled surface
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = WarmBackground,
+                    border = BorderStroke(1.dp, CardBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                    ) {
+                        attachments.forEachIndexed { index, attachment ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    color = DividerColor,
+                                    thickness = 0.8.dp
+                                )
+                            }
+                            AttachmentRow(
+                                attachment = attachment,
+                                onOpen = {
+                                    // Open with system default app
+                                    try {
+                                        val file = File(attachment.filePath)
+                                        if (file.exists()) {
+                                            val uri = FileProvider.getUriForFile(
+                                                context,
+                                                "${context.packageName}.fileprovider",
+                                                file
+                                            )
+                                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(uri, attachment.mimeType)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            context.startActivity(Intent.createChooser(intent, "Open with"))
+                                        }
+                                    } catch (e: ActivityNotFoundException) {
+                                        // No app available to open this file type — silently ignore
+                                    } catch (e: Exception) {
+                                        // Other errors — silently ignore
+                                    }
+                                },
+                                onDelete = {
+                                    attachments = attachments.filter { it.id != attachment.id }
+                                },
+                                onLongClick = {
+                                    attachmentToRename = attachment
+                                    renameText = attachment.fileName
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -618,7 +855,205 @@ fun TaskEditorSheet(
             onDismiss = { showReminderHealthDialog = false }
         )
     }
+
+    // ==========================================
+    // Add Attachment: source picker dialog
+    // ==========================================
+    if (showAddAttachmentMenu) {
+        AlertDialog(
+            onDismissRequest = { showAddAttachmentMenu = false },
+            containerColor = CardWhite,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = "Add Attachment",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CharcoalPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Choose image
+                    TextButton(
+                        onClick = {
+                            showAddAttachmentMenu = false
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                val perm = Manifest.permission.READ_MEDIA_IMAGES
+                                if (ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED) {
+                                    imagePickerLauncher.launch(arrayOf("image/*"))
+                                } else {
+                                    mediaPermissionLauncher.launch(perm)
+                                }
+                            } else {
+                                imagePickerLauncher.launch(arrayOf("image/*"))
+                            }
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = CharcoalPrimary)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(20.dp), tint = AmberAccent)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Choose Image", fontSize = 15.sp)
+                        }
+                    }
+
+                    // Choose document
+                    TextButton(
+                        onClick = {
+                            showAddAttachmentMenu = false
+                            documentPickerLauncher.launch(
+                                arrayOf(
+                                    "application/pdf",
+                                    "application/msword",
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                    "text/plain",
+                                    "text/markdown",
+                                    "application/vnd.ms-excel",
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    "application/vnd.ms-powerpoint",
+                                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                                    "*/*"
+                                )
+                            )
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = CharcoalPrimary)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(20.dp), tint = AmberAccent)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Choose File", fontSize = 15.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showAddAttachmentMenu = false }) {
+                    Text("Cancel", color = CharcoalTertiary)
+                }
+            }
+        )
+    }
+
+    // ==========================================
+    // Rename attachment dialog (triggered by long-press)
+    // ==========================================
+    if (attachmentToRename != null) {
+        AlertDialog(
+            onDismissRequest = { attachmentToRename = null },
+            containerColor = CardWhite,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = "Rename Attachment",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CharcoalPrimary
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 14.sp, color = CharcoalPrimary),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = WarmBackground,
+                        unfocusedContainerColor = WarmBackground,
+                        focusedIndicatorColor = AmberAccent,
+                        unfocusedIndicatorColor = CardBorder
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = attachmentToRename ?: return@TextButton
+                        val newName = renameText.trim().ifEmpty { target.fileName }
+                        attachments = attachments.map {
+                            if (it.id == target.id) it.copy(fileName = newName) else it
+                        }
+                        attachmentToRename = null
+                    }
+                ) {
+                    Text("Rename", color = AmberAccent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { attachmentToRename = null }) {
+                    Text("Cancel", color = CharcoalTertiary)
+                }
+            }
+        )
+    }
 }
+
+// ─── Single attachment row ─────────────────────────────────────────────────────
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AttachmentRow(
+    attachment: TaskAttachment,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = onLongClick
+            )
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Left: file type icon
+        AttachmentIcon(
+            mimeType = attachment.mimeType,
+            modifier = Modifier.size(28.dp)
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        // Middle: name + meta
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = attachment.fileName,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = CharcoalPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "${formatFileSize(attachment.fileSize)} · ${formatAttachmentDate(attachment.addedAt)}",
+                fontSize = 11.sp,
+                color = CharcoalTertiary
+            )
+        }
+
+        Spacer(modifier = Modifier.width(4.dp))
+
+        // Right: delete button
+        IconButton(
+            onClick = onDelete,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Remove attachment",
+                tint = CharcoalTertiary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+// ─── Task Metadata dialog ─────────────────────────────────────────────────────
 
 @Composable
 private fun TaskMetadataDialog(

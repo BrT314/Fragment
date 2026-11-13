@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.Task
+import com.example.data.TaskAttachment
 import com.example.ui.components.FragmentsBottomNav
 import com.example.ui.screens.DataScreen
 import com.example.ui.screens.NoteEditorSheet
@@ -252,8 +253,8 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
             isOpen = taskEditorState.isOpen,
             taskToEdit = taskEditorState.task,
             onDismiss = { viewModel.closeTaskEditor() },
-            onSave = { title, dueTimestamp, alarmEnabled, occurrences, notes ->
-                viewModel.saveTask(title, dueTimestamp, alarmEnabled, occurrences, notes)
+            onSave = { title, dueTimestamp, alarmEnabled, occurrences, notes, attachments ->
+                viewModel.saveTask(title, dueTimestamp, alarmEnabled, occurrences, notes, attachments)
             },
             onDelete = { task ->
                 viewModel.deleteTask(task)

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- App private files dir (context.filesDir) — where task attachments are copied to -->
+    <files-path
+        name="task_attachments"
+        path="task_attachments/" />
+</paths>

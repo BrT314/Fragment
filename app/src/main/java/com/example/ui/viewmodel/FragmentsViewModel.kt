@@ -12,6 +12,7 @@ import com.example.data.NoteTagCrossRef
 import com.example.data.ReminderOccurrence
 import com.example.data.Tag
 import com.example.data.Task
+import com.example.data.TaskAttachment
 import com.example.util.DateUtils
 import com.example.util.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -476,7 +477,8 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         dueTimestamp: Long? = null,
         reminderEnabled: Boolean = true,
         occurrences: List<ReminderOccurrence> = emptyList(),
-        notes: String? = null
+        notes: String? = null,
+        attachments: List<TaskAttachment> = emptyList()
     ) {
         viewModelScope.launch {
             val currentTask = _taskEditorState.value.task
@@ -505,7 +507,8 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
                     notes = cleanedNotes,
                     isCompleted = false,
                     createdAt = System.currentTimeMillis(),
-                    orderIndex = 0
+                    orderIndex = 0,
+                    attachments = attachments
                 )
                 val newId = repository.insertTask(newTask)
                 val taskWithId = newTask.copy(id = newId)
@@ -528,7 +531,8 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
                     reminderEnabled = reminderEnabled,
                     reminderTimestamp = dueTimestamp,
                     occurrences = sortedOccurrences,
-                    notes = cleanedNotes
+                    notes = cleanedNotes,
+                    attachments = attachments
                 )
                 repository.updateTask(updatedTask)
 
@@ -568,7 +572,8 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
             dueTimestamp = dueTimestamp,
             reminderEnabled = reminderEnabled,
             occurrences = emptyList(),
-            notes = notes
+            notes = notes,
+            attachments = emptyList()
         )
     }
 
@@ -578,7 +583,8 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
             dueTimestamp = null,
             reminderEnabled = false,
             occurrences = emptyList(),
-            notes = null
+            notes = null,
+            attachments = emptyList()
         )
     }
 

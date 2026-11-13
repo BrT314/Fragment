@@ -11,6 +11,25 @@ data class ReminderOccurrence(
     val timestamp: Long
 )
 
+/**
+ * Represents a file attachment associated with a Task.
+ *
+ * @param id        Unique stable identifier for this attachment.
+ * @param fileName  Display name of the file (can be renamed by the user).
+ * @param filePath  Absolute path to the file inside the app's private sandbox directory.
+ * @param mimeType  MIME type of the file (e.g. "image/png", "application/pdf").
+ * @param fileSize  Size in bytes.
+ * @param addedAt   Epoch-millis timestamp of when the attachment was added.
+ */
+data class TaskAttachment(
+    val id: String = UUID.randomUUID().toString(),
+    val fileName: String,
+    val filePath: String,
+    val mimeType: String,
+    val fileSize: Long,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "tasks")
 data class Task(
     @PrimaryKey(autoGenerate = true)
@@ -25,5 +44,6 @@ data class Task(
     val notes: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null,
-    val orderIndex: Int = 0
+    val orderIndex: Int = 0,
+    val attachments: List<TaskAttachment> = emptyList()
 )
