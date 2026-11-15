@@ -1,14 +1,23 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,11 +35,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Button
@@ -51,6 +63,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -58,11 +72,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.delay
 import com.example.R
 import com.example.data.Note
 import com.example.data.Tag
@@ -78,6 +96,7 @@ import com.example.util.FolderOrderStore
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NotesScreen(
     notes: List<Note>,
@@ -98,6 +117,37 @@ fun NotesScreen(
     var selectedTagId by remember { mutableStateOf<Long?>(null) } // null = category list, -1L = untagged, or tag.id
     var showAboutDialog by remember { mutableStateOf(false) }
 
+    // Global search state triggered by long-pressing the "Notes" title
+    var isGlobalSearching by remember { mutableStateOf(false) }
+    var globalSearchQuery by remember { mutableStateOf("") }
+    val globalSearchFocusRequester = remember { FocusRequester() }
+    val haptic = LocalHapticFeedback.current
+
+    BackHandler(enabled = !noteEditorOpen && isGlobalSearching) {
+        isGlobalSearching = false
+        globalSearchQuery = ""
+    }
+
+    LaunchedEffect(isGlobalSearching) {
+        if (isGlobalSearching) {
+            delay(120L)
+            globalSearchFocusRequester.requestFocus()
+        }
+    }
+
+    val searchFilteredNotes = remember(notes, noteTagsMap, globalSearchQuery) {
+        if (globalSearchQuery.isBlank()) {
+            notes
+        } else {
+            val q = globalSearchQuery.trim()
+            notes.filter { note ->
+                note.title.contains(q, ignoreCase = true) ||
+                note.content.contains(q, ignoreCase = true) ||
+                (noteTagsMap[note.id] ?: emptyList()).any { tag -> tag.name.contains(q, ignoreCase = true) }
+            }
+        }
+    }
+
     // Which tag the notes list is currently filtered by, so a note created from
     // inside a tag folder arrives there already tagged. -1L (Untagged) means no tag.
     LaunchedEffect(selectedTagId) {
@@ -110,7 +160,7 @@ fun NotesScreen(
     // Back inside the tag browser walks one level up instead of leaving the app:
     // tag detail -> tag folders -> the full note stream. While the note editor is
     // open its own handler owns the back gesture, even from a tag folder.
-    BackHandler(enabled = !noteEditorOpen && (viewMode == "tags" || selectedTagId != null)) {
+    BackHandler(enabled = !noteEditorOpen && !isGlobalSearching && (viewMode == "tags" || selectedTagId != null)) {
         if (selectedTagId != null) {
             selectedTagId = null
         } else {
@@ -243,6 +293,14 @@ fun NotesScreen(
         modifier = modifier
             .fillMaxSize()
             .background(WarmBackground)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                if (isGlobalSearching && globalSearchQuery.isEmpty()) {
+                    isGlobalSearching = false
+                }
+            }
     ) {
         LazyColumn(
             state = lazyListState,
@@ -255,120 +313,257 @@ fun NotesScreen(
         ) {
             // Header with title and top-right action buttons
             item(key = "notes_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        if (viewMode == "tags" && selectedTagId != null) {
+                AnimatedContent(
+                    targetState = isGlobalSearching,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(200))
+                    },
+                    label = "global_search_header_anim"
+                ) { searching ->
+                    if (searching) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = CardWhite,
+                            border = BorderStroke(1.dp, if (globalSearchQuery.isNotEmpty()) AmberAccent else CardBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("global_search_input_container")
+                        ) {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .clickable { selectedTagId = null }
-                                    .padding(vertical = 4.dp)
-                                    .testTag("tag_detail_back_button")
+                                    .fillMaxSize()
+                                    .padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back to tags",
-                                    tint = CharcoalSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Back to tags",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = CharcoalSecondary
-                                )
-                            }
-                            Text(
-                                text = if (selectedTagId == -1L) "Untagged" else "#${tags.find { it.id == selectedTagId }?.name ?: "Tag"}",
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CharcoalPrimary,
-                                letterSpacing = (-0.6).sp,
-                                modifier = Modifier.testTag("notes_page_title")
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            val count = filteredNotes.size
-                            Text(
-                                text = if (count == 0) "No fragments in this tag" else "$count ${if (count == 1) "fragment" else "fragments"}",
-                                fontSize = 14.sp,
-                                color = CharcoalSecondary,
-                                fontWeight = FontWeight.Normal
-                            )
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Notes",
-                                    fontSize = 34.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = CharcoalPrimary,
-                                    letterSpacing = (-0.6).sp,
-                                    modifier = Modifier.testTag("notes_page_title")
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = AmberAccent,
+                                    modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                // The calligraphy mark itself, no frame around it:
-                                // tap to read the version and the author.
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_fragment_glyph),
-                                    contentDescription = "About Fragment",
-                                    tint = CharcoalPrimary,
+                                BasicTextField(
+                                    value = globalSearchQuery,
+                                    onValueChange = { globalSearchQuery = it },
+                                    textStyle = TextStyle(
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = CharcoalPrimary
+                                    ),
+                                    singleLine = true,
+                                    decorationBox = { innerTextField ->
+                                        if (globalSearchQuery.isEmpty()) {
+                                            Text(
+                                                text = "Search fragments...",
+                                                fontSize = 15.sp,
+                                                color = CharcoalTertiary
+                                            )
+                                        }
+                                        innerTextField()
+                                    },
                                     modifier = Modifier
-                                        .size(width = 26.dp, height = 28.dp)
-                                        .clickable { showAboutDialog = true }
-                                        .testTag("about_button")
+                                        .weight(1f)
+                                        .focusRequester(globalSearchFocusRequester)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (globalSearchQuery.isNotEmpty()) {
+                                            globalSearchQuery = ""
+                                        } else {
+                                            isGlobalSearching = false
+                                        }
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Exit search",
+                                        tint = CharcoalTertiary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                if (viewMode == "tags" && selectedTagId != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clickable { selectedTagId = null }
+                                            .padding(vertical = 4.dp)
+                                            .testTag("tag_detail_back_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = "Back to tags",
+                                            tint = CharcoalSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Back to tags",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = CharcoalSecondary
+                                        )
+                                    }
+                                    Text(
+                                        text = if (selectedTagId == -1L) "Untagged" else "#${tags.find { it.id == selectedTagId }?.name ?: "Tag"}",
+                                        fontSize = 34.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CharcoalPrimary,
+                                        letterSpacing = (-0.6).sp,
+                                        modifier = Modifier.testTag("notes_page_title")
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    val count = filteredNotes.size
+                                    Text(
+                                        text = if (count == 0) "No fragments in this tag" else "$count ${if (count == 1) "fragment" else "fragments"}",
+                                        fontSize = 14.sp,
+                                        color = CharcoalSecondary,
+                                        fontWeight = FontWeight.Normal
+                                    )
+                                } else {
+                                    val titleInteractionSource = remember { MutableInteractionSource() }
+                                    val isTitlePressed by titleInteractionSource.collectIsPressedAsState()
+                                    val titleScale by animateFloatAsState(
+                                        targetValue = if (isTitlePressed) 0.95f else 1f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        label = "notes_title_scale"
+                                    )
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .graphicsLayer {
+                                                scaleX = titleScale
+                                                scaleY = titleScale
+                                            }
+                                            .combinedClickable(
+                                                interactionSource = titleInteractionSource,
+                                                indication = null,
+                                                onClick = { },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    isGlobalSearching = true
+                                                }
+                                            )
+                                    ) {
+                                        Text(
+                                            text = "Notes",
+                                            fontSize = 34.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = CharcoalPrimary,
+                                            letterSpacing = (-0.6).sp,
+                                            modifier = Modifier.testTag("notes_page_title")
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        // The calligraphy mark itself, no frame around it:
+                                        // tap to read the version and the author.
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_fragment_glyph),
+                                            contentDescription = "About Fragment",
+                                            tint = CharcoalPrimary,
+                                            modifier = Modifier
+                                                .size(width = 26.dp, height = 28.dp)
+                                                .clickable { showAboutDialog = true }
+                                                .testTag("about_button")
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = if (viewMode == "tags") {
+                                            "${tags.size} ${if (tags.size == 1) "tag" else "tags"}"
+                                        } else if (notes.isEmpty()) {
+                                            "Quiet personal space"
+                                        } else {
+                                            "${notes.size} ${if (notes.size == 1) "fragment" else "fragments"}"
+                                        },
+                                        fontSize = 14.sp,
+                                        color = CharcoalSecondary,
+                                        fontWeight = FontWeight.Normal
+                                    )
+                                }
+                            }
+
+                            // Top right: a single note icon that flips the list between the
+                            // note stream and the tag folders. No box, no label - the tint
+                            // carries the state (amber while the tag folders are showing).
+                            IconButton(
+                                onClick = {
+                                    viewMode = if (viewMode == "tags") "all" else "tags"
+                                    selectedTagId = null
+                                },
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(40.dp)
+                                    .testTag("toggle_tag_view_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (viewMode == "tags") {
+                                        Icons.Filled.Description
+                                    } else {
+                                        Icons.Outlined.Description
+                                    },
+                                    contentDescription = if (viewMode == "tags") "Show all notes" else "Browse notes by tag",
+                                    tint = if (viewMode == "tags") AmberAccent else CharcoalPrimary,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = if (viewMode == "tags") {
-                                    "${tags.size} ${if (tags.size == 1) "tag" else "tags"}"
-                                } else if (notes.isEmpty()) {
-                                    "Quiet personal space"
-                                } else {
-                                    "${notes.size} ${if (notes.size == 1) "fragment" else "fragments"}"
-                                },
-                                fontSize = 14.sp,
-                                color = CharcoalSecondary,
-                                fontWeight = FontWeight.Normal
-                            )
                         }
-                    }
-
-                    // Top right: a single note icon that flips the list between the
-                    // note stream and the tag folders. No box, no label - the tint
-                    // carries the state (amber while the tag folders are showing).
-                    IconButton(
-                        onClick = {
-                            viewMode = if (viewMode == "tags") "all" else "tags"
-                            selectedTagId = null
-                        },
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(40.dp)
-                            .testTag("toggle_tag_view_button")
-                    ) {
-                        Icon(
-                            imageVector = if (viewMode == "tags") {
-                                Icons.Filled.Description
-                            } else {
-                                Icons.Outlined.Description
-                            },
-                            contentDescription = if (viewMode == "tags") "Show all notes" else "Browse notes by tag",
-                            tint = if (viewMode == "tags") AmberAccent else CharcoalPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
                     }
                 }
             }
 
-            // VIEW MODE 1: All Notes Stream
-            if (viewMode == "all") {
+            // VIEW MODE 0: Global Search Results
+            if (isGlobalSearching) {
+                if (globalSearchQuery.isNotBlank() && searchFilteredNotes.isEmpty()) {
+                    item(key = "search_empty") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 80.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "No matching fragments",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = CharcoalPrimary
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "No notes matched \"$globalSearchQuery\"",
+                                fontSize = 14.sp,
+                                color = CharcoalSecondary
+                            )
+                        }
+                    }
+                } else {
+                    items(searchFilteredNotes, key = { "search_${it.id}" }) { note ->
+                        NoteCardItem(
+                            note = note,
+                            noteTags = noteTagsMap[note.id] ?: emptyList(),
+                            isDragging = false,
+                            interactionSource = remember { MutableInteractionSource() },
+                            handleModifier = Modifier,
+                            onNoteClick = onNoteClick,
+                            onTogglePin = handleTogglePin,
+                            searchHighlightQuery = globalSearchQuery
+                        )
+                    }
+                }
+            } else if (viewMode == "all") {
                 if (notes.isEmpty()) {
                     item(key = "notes_empty") {
                         EmptyNotesView()
@@ -869,7 +1064,8 @@ private fun NoteCardItem(
     handleModifier: Modifier,
     onNoteClick: (Note) -> Unit,
     onTogglePin: (Note) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    searchHighlightQuery: String = ""
 ) {
     val elevation by animateDpAsState(
         targetValue = if (isDragging) 8.dp else 0.dp,
@@ -908,7 +1104,12 @@ private fun NoteCardItem(
             .padding(horizontal = 18.dp, vertical = 16.dp)
             .testTag("note_card_${note.id}")
     ) {
-        NoteCardContent(note = note, noteTags = noteTags, onTogglePin = onTogglePin)
+        NoteCardContent(
+            note = note,
+            noteTags = noteTags,
+            onTogglePin = onTogglePin,
+            searchHighlightQuery = searchHighlightQuery
+        )
     }
 }
 
@@ -916,7 +1117,8 @@ private fun NoteCardItem(
 private fun NoteCardContent(
     note: Note,
     noteTags: List<Tag>,
-    onTogglePin: (Note) -> Unit
+    onTogglePin: (Note) -> Unit,
+    searchHighlightQuery: String = ""
 ) {
     val hasTitle = note.title.isNotBlank() && note.title != "Untitled"
 
@@ -928,7 +1130,7 @@ private fun NoteCardContent(
                 verticalAlignment = Alignment.Top
             ) {
                 Text(
-                    text = note.title,
+                    text = if (searchHighlightQuery.isNotBlank()) highlightText(note.title, searchHighlightQuery) else AnnotatedString(note.title),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = CharcoalPrimary,
@@ -958,7 +1160,7 @@ private fun NoteCardContent(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = note.content,
+                    text = if (searchHighlightQuery.isNotBlank()) highlightText(note.content, searchHighlightQuery) else AnnotatedString(note.content),
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     color = CharcoalSecondary,
@@ -976,7 +1178,7 @@ private fun NoteCardContent(
             ) {
                 if (note.content.isNotBlank()) {
                     Text(
-                        text = note.content,
+                        text = if (searchHighlightQuery.isNotBlank()) highlightText(note.content, searchHighlightQuery) else AnnotatedString(note.content),
                         fontSize = 15.sp,
                         lineHeight = 21.sp,
                         fontWeight = FontWeight.Normal,
@@ -1088,4 +1290,25 @@ private fun EmptyNotesView() {
             color = CharcoalSecondary
         )
     }
+}
+
+private fun highlightText(
+    text: String,
+    query: String,
+    highlightColor: Color = AmberAccent.copy(alpha = 0.35f)
+): AnnotatedString {
+    if (query.isBlank()) return AnnotatedString(text)
+    val builder = AnnotatedString.Builder(text)
+    var startIndex = 0
+    while (startIndex < text.length) {
+        val index = text.indexOf(query, startIndex, ignoreCase = true)
+        if (index == -1) break
+        builder.addStyle(
+            SpanStyle(background = highlightColor),
+            index,
+            index + query.length
+        )
+        startIndex = index + query.length
+    }
+    return builder.toAnnotatedString()
 }

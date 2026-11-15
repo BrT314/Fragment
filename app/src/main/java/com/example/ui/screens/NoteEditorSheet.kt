@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -13,6 +14,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,9 +46,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
@@ -69,21 +78,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Note
 import com.example.data.Tag
 import com.example.ui.components.TagSelectorDialog
 import com.example.ui.theme.AmberAccent
+import com.example.ui.theme.CardBorder
+import com.example.ui.theme.CardWhite
 import com.example.ui.theme.CharcoalPrimary
 import com.example.ui.theme.CharcoalSecondary
 import com.example.ui.theme.CharcoalTertiary
@@ -122,6 +141,65 @@ fun NoteEditorSheet(
     var contentLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
     var contentFocused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val editorScrollState = rememberScrollState()
+
+    // Undo / Redo history stacks
+    var undoStack by remember { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
+    var redoStack by remember { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
+    var isUndoRedoAction by remember { mutableStateOf(false) }
+
+    fun performUndo() {
+        if (undoStack.size <= 1) return
+        val current = undoStack.last()
+        val previous = undoStack[undoStack.size - 2]
+        redoStack = redoStack + current
+        undoStack = undoStack.dropLast(1)
+        isUndoRedoAction = true
+        title = previous.title
+        val safePos = previous.selection.coerceIn(0, previous.content.length)
+        contentValue = TextFieldValue(text = previous.content, selection = safePos)
+    }
+
+    fun performRedo() {
+        if (redoStack.isEmpty()) return
+        val next = redoStack.last()
+        redoStack = redoStack.dropLast(1)
+        undoStack = undoStack + next
+        isUndoRedoAction = true
+        title = next.title
+        val safePos = next.selection.coerceIn(0, next.content.length)
+        contentValue = TextFieldValue(text = next.content, selection = safePos)
+    }
+
+    // In-note search state
+    var isSearchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var activeMatchIndex by remember { mutableStateOf(0) }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    val allMatches = remember(title, contentValue.text, searchQuery) {
+        if (searchQuery.isBlank()) emptyList()
+        else {
+            val list = mutableListOf<MatchLocation>()
+            val q = searchQuery
+            var idx = 0
+            while (idx < title.length) {
+                val found = title.indexOf(q, idx, ignoreCase = true)
+                if (found == -1) break
+                list.add(MatchLocation(isTitle = true, index = found, length = q.length))
+                idx = found + q.length
+            }
+            idx = 0
+            val body = contentValue.text
+            while (idx < body.length) {
+                val found = body.indexOf(q, idx, ignoreCase = true)
+                if (found == -1) break
+                list.add(MatchLocation(isTitle = false, index = found, length = q.length))
+                idx = found + q.length
+            }
+            list
+        }
+    }
 
     // How much clear space we keep between the caret and the top edge of the
     // keyboard. Asking the scroll container for a rect that extends past the
@@ -130,6 +208,68 @@ fun NoteEditorSheet(
     val density = LocalDensity.current
     val cursorSlack = with(density) { 96.dp.toPx() }
     val imeBottom = WindowInsets.ime.getBottom(density)
+
+    fun scrollToMatch(matchIndex: Int) {
+        if (matchIndex !in allMatches.indices) return
+        val match = allMatches[matchIndex]
+        scope.launch {
+            if (match.isTitle) {
+                editorScrollState.animateScrollTo(0)
+            } else {
+                val layout = contentLayoutResult ?: return@launch
+                val safePos = match.index.coerceIn(0, layout.layoutInput.text.length)
+                val caret = layout.getCursorRect(safePos)
+                val target = caret.copy(bottom = caret.bottom + cursorSlack)
+                try {
+                    contentBringIntoView.bringIntoView(target)
+                } catch (_: Exception) {
+                    contentBringIntoView.bringIntoView()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(searchQuery) {
+        if (allMatches.isNotEmpty()) {
+            activeMatchIndex = 0
+            scrollToMatch(0)
+        }
+    }
+
+    LaunchedEffect(isSearchOpen) {
+        if (isSearchOpen) {
+            delay(100L)
+            searchFocusRequester.requestFocus()
+        }
+    }
+
+    // Visual transformations for search highlighting
+    val currentMatch = allMatches.getOrNull(activeMatchIndex)
+
+    val titleVisualTransformation = remember(searchQuery, currentMatch) {
+        val activeOffset = if (currentMatch?.isTitle == true) currentMatch.index else null
+        SearchHighlightVisualTransformation(searchQuery, activeOffset)
+    }
+
+    val contentVisualTransformation = remember(searchQuery, currentMatch) {
+        val activeOffset = if (currentMatch?.isTitle == false) currentMatch.index else null
+        SearchHighlightVisualTransformation(searchQuery, activeOffset)
+    }
+
+    // Record typing snapshots into undoStack with debounce
+    LaunchedEffect(title, contentValue.text) {
+        if (isUndoRedoAction) {
+            isUndoRedoAction = false
+            return@LaunchedEffect
+        }
+        delay(400L)
+        val last = undoStack.lastOrNull()
+        if (last == null || last.title != title || last.content != contentValue.text) {
+            val snapshot = EditorSnapshot(title, contentValue.text, contentValue.selection)
+            undoStack = (undoStack + snapshot).takeLast(50)
+            redoStack = emptyList()
+        }
+    }
 
     // Scroll so that the cursor line is visible inside the parent scroll container,
     // with a comfortable gap below it.
@@ -169,13 +309,21 @@ fun NoteEditorSheet(
     // Using LaunchedEffect (not in-composition mutation) keeps this legal in Compose.
     LaunchedEffect(isOpen) {
         if (isOpen) {
-            title = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
-            contentValue = TextFieldValue(noteToEdit?.content ?: "")
+            val initialTitle = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
+            val initialContent = noteToEdit?.content ?: ""
+            title = initialTitle
+            contentValue = TextFieldValue(initialContent)
             isPinned = noteToEdit?.isPinned ?: false
             selectedTagIds = initialSelectedTagIds
             isTagDialogOpen = false
             showDeleteDialog = false
             sessionNoteId = noteToEdit?.id
+            undoStack = listOf(EditorSnapshot(initialTitle, initialContent, TextRange(initialContent.length)))
+            redoStack = emptyList()
+            isUndoRedoAction = false
+            isSearchOpen = false
+            searchQuery = ""
+            activeMatchIndex = 0
         } else {
             sessionNoteId = null
         }
@@ -192,13 +340,21 @@ fun NoteEditorSheet(
         when {
             // Different note selected while editor is open
             newId != null && sessionNoteId != null && newId != sessionNoteId -> {
-                title = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
-                contentValue = TextFieldValue(noteToEdit?.content ?: "")
+                val initialTitle = if (noteToEdit?.title == "Untitled") "" else noteToEdit?.title ?: ""
+                val initialContent = noteToEdit?.content ?: ""
+                title = initialTitle
+                contentValue = TextFieldValue(initialContent)
                 isPinned = noteToEdit?.isPinned ?: false
                 selectedTagIds = initialSelectedTagIds
                 isTagDialogOpen = false
                 showDeleteDialog = false
                 sessionNoteId = newId
+                undoStack = listOf(EditorSnapshot(initialTitle, initialContent, TextRange(initialContent.length)))
+                redoStack = emptyList()
+                isUndoRedoAction = false
+                isSearchOpen = false
+                searchQuery = ""
+                activeMatchIndex = 0
             }
             // Auto-save just assigned an ID to a previously-unsaved (new) note
             newId != null && sessionNoteId == null -> {
@@ -229,7 +385,12 @@ fun NoteEditorSheet(
     // Leaving the editor does not save: the 10 second auto-save above is the
     // only safety net, so dismissing never writes on its own.
     BackHandler(enabled = isOpen) {
-        onDismiss()
+        if (isSearchOpen) {
+            isSearchOpen = false
+            searchQuery = ""
+        } else {
+            onDismiss()
+        }
     }
 
     AnimatedVisibility(
@@ -364,22 +525,195 @@ fun NoteEditorSheet(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(editorScrollState)
                 ) {
-                    // Date & Metadata info
+                    // Date & Metadata info with Undo / Redo and In-Note Search
                     val dateText = if (noteToEdit != null) {
                         DateUtils.formatNoteDate(noteToEdit.updatedAt)
                     } else {
                         "New thought"
                     }
 
-                    Text(
-                        text = dateText,
-                        fontSize = 12.sp,
-                        color = CharcoalTertiary,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        AnimatedContent(
+                            targetState = isSearchOpen,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(180))
+                            },
+                            label = "note_search_header_anim",
+                            modifier = Modifier.fillMaxWidth()
+                        ) { searchActive ->
+                            if (searchActive) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = WarmBackground,
+                                    border = BorderStroke(1.dp, CardBorder),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(38.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Search,
+                                            contentDescription = null,
+                                            tint = AmberAccent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        BasicTextField(
+                                            value = searchQuery,
+                                            onValueChange = { searchQuery = it },
+                                            textStyle = TextStyle(
+                                                fontSize = 13.sp,
+                                                color = CharcoalPrimary
+                                            ),
+                                            singleLine = true,
+                                            decorationBox = { innerTextField ->
+                                                if (searchQuery.isEmpty()) {
+                                                    Text(
+                                                        text = "Find in note...",
+                                                        fontSize = 13.sp,
+                                                        color = CharcoalTertiary
+                                                    )
+                                                }
+                                                innerTextField()
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .focusRequester(searchFocusRequester)
+                                        )
+                                        if (searchQuery.isNotBlank()) {
+                                            val countText = if (allMatches.isEmpty()) "0/0" else "${activeMatchIndex + 1}/${allMatches.size}"
+                                            Text(
+                                                text = countText,
+                                                fontSize = 12.sp,
+                                                color = CharcoalTertiary
+                                            )
+                                            Spacer(modifier = Modifier.width(2.dp))
+                                            IconButton(
+                                                onClick = {
+                                                    if (allMatches.isNotEmpty()) {
+                                                        activeMatchIndex = (activeMatchIndex - 1 + allMatches.size) % allMatches.size
+                                                        scrollToMatch(activeMatchIndex)
+                                                    }
+                                                },
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.KeyboardArrowUp,
+                                                    contentDescription = "Previous match",
+                                                    tint = CharcoalSecondary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    if (allMatches.isNotEmpty()) {
+                                                        activeMatchIndex = (activeMatchIndex + 1) % allMatches.size
+                                                        scrollToMatch(activeMatchIndex)
+                                                    }
+                                                },
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                                    contentDescription = "Next match",
+                                                    tint = CharcoalSecondary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                isSearchOpen = false
+                                                searchQuery = ""
+                                            },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Close search",
+                                                tint = CharcoalTertiary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = dateText,
+                                            fontSize = 13.sp,
+                                            color = CharcoalTertiary,
+                                            fontWeight = FontWeight.Medium
+                                        )
+
+                                        Spacer(modifier = Modifier.width(4.dp))
+
+                                        val canUndo = undoStack.size > 1
+                                        val canRedo = redoStack.isNotEmpty()
+
+                                        IconButton(
+                                            onClick = { if (canUndo) performUndo() },
+                                            enabled = canUndo,
+                                            modifier = Modifier.size(26.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.Undo,
+                                                contentDescription = "Undo",
+                                                tint = if (canUndo) CharcoalSecondary else CharcoalTertiary.copy(alpha = 0.3f),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+
+                                        IconButton(
+                                            onClick = { if (canRedo) performRedo() },
+                                            enabled = canRedo,
+                                            modifier = Modifier.size(26.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.Redo,
+                                                contentDescription = "Redo",
+                                                tint = if (canRedo) CharcoalSecondary else CharcoalTertiary.copy(alpha = 0.3f),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+
+                                    IconButton(
+                                        onClick = { isSearchOpen = true },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Search,
+                                            contentDescription = "Search in note",
+                                            tint = CharcoalSecondary,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     // Tag chips in note editor
                     val currentTags = availableTags.filter { selectedTagIds.contains(it.id) }
@@ -437,6 +771,7 @@ fun NoteEditorSheet(
                             unfocusedIndicatorColor = Color.Transparent
                         ),
                         singleLine = true,
+                        visualTransformation = titleVisualTransformation,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("note_title_input")
@@ -461,6 +796,7 @@ fun NoteEditorSheet(
                             scrollToCursor()
                         },
                         onTextLayout = { contentLayoutResult = it },
+                        visualTransformation = contentVisualTransformation,
                         textStyle = TextStyle(
                             fontSize = 16.sp,
                             lineHeight = 26.sp,
@@ -556,5 +892,53 @@ fun NoteEditorSheet(
                 containerColor = WarmBackground
             )
         }
+    }
+}
+
+private data class EditorSnapshot(
+    val title: String,
+    val content: String,
+    val selection: TextRange
+)
+
+private fun TextRange.coerceIn(min: Int, max: Int): TextRange {
+    val s = start.coerceIn(min, max)
+    val e = end.coerceIn(min, max)
+    return TextRange(s, e)
+}
+
+private data class MatchLocation(
+    val isTitle: Boolean,
+    val index: Int,
+    val length: Int
+)
+
+private class SearchHighlightVisualTransformation(
+    private val query: String,
+    private val activeMatchOffset: Int? = null,
+    private val highlightColor: Color = Color(0xFFFDE8BB),
+    private val activeHighlightColor: Color = Color(0xFFF5A623)
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        if (query.isBlank()) return TransformedText(text, OffsetMapping.Identity)
+        val raw = text.text
+        val builder = AnnotatedString.Builder(text)
+        var startIndex = 0
+        while (startIndex < raw.length) {
+            val index = raw.indexOf(query, startIndex, ignoreCase = true)
+            if (index == -1) break
+            val endIndex = index + query.length
+            val isCurrent = (activeMatchOffset != null && index == activeMatchOffset)
+            builder.addStyle(
+                SpanStyle(
+                    background = if (isCurrent) activeHighlightColor else highlightColor,
+                    color = CharcoalPrimary
+                ),
+                index,
+                endIndex
+            )
+            startIndex = endIndex
+        }
+        return TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
     }
 }
