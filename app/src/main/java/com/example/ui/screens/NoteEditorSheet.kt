@@ -101,6 +101,8 @@ import com.example.data.Note
 import com.example.data.Tag
 import com.example.ui.components.TagSelectorDialog
 import com.example.ui.theme.AmberAccent
+import com.example.ui.theme.CardBorder
+import com.example.ui.theme.CardWhite
 import com.example.ui.theme.CharcoalPrimary
 import com.example.ui.theme.CharcoalSecondary
 import com.example.ui.theme.CharcoalTertiary
