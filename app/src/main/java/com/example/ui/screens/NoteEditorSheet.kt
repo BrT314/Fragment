@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -55,8 +56,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -83,6 +86,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -134,6 +138,12 @@ fun NoteEditorSheet(
     var selectedTagIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var isTagDialogOpen by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+
+    // Reading mode renders the body as Markdown. It is a pure view switch: the
+    // note still stores one raw string, so saving, search and undo/redo are
+    // untouched by it.
+    var isReadingMode by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     // Used to scroll the content field's cursor into the visible area when the
     // keyboard appears or while the user types anywhere in a long note.
@@ -321,6 +331,7 @@ fun NoteEditorSheet(
             undoStack = listOf(EditorSnapshot(initialTitle, initialContent, TextRange(initialContent.length)))
             redoStack = emptyList()
             isUndoRedoAction = false
+            isReadingMode = false
             isSearchOpen = false
             searchQuery = ""
             activeMatchIndex = 0
@@ -689,6 +700,20 @@ fun NoteEditorSheet(
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
+
+                                    // Reading / editing toggle: same 26dp hit area and
+                                    // 16dp glyph as undo / redo so the row keeps its rhythm.
+                                    IconButton(
+                                        onClick = { isReadingMode = !isReadingMode },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isReadingMode) Icons.Outlined.Edit else Icons.Outlined.Visibility,
+                                            contentDescription = if (isReadingMode) "Edit note" else "Preview Markdown",
+                                            tint = CharcoalSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
 
                                 IconButton(
@@ -785,48 +810,73 @@ fun NoteEditorSheet(
 
                     // Content input grows with the text instead of scrolling inside
                     // its own box, so the page keeps scrolling however long the note.
-                    // BasicTextField (not OutlinedTextField) is required here: only it
-                    // exposes onTextLayout, which is what lets us compute the cursor
-                    // row and ask the parent scroll container to keep it above the
-                    // software keyboard. Styling is transparent either way.
-                    BasicTextField(
-                        value = contentValue,
-                        onValueChange = { newValue ->
-                            contentValue = newValue
-                            scrollToCursor()
-                        },
-                        onTextLayout = { contentLayoutResult = it },
-                        visualTransformation = contentVisualTransformation,
-                        textStyle = TextStyle(
-                            fontSize = 16.sp,
-                            lineHeight = 26.sp,
-                            color = CharcoalPrimary
-                        ),
-                        cursorBrush = SolidColor(AmberAccent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 240.dp)
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .bringIntoViewRequester(contentBringIntoView)
-                            .onFocusChanged {
-                                contentFocused = it.isFocused
-                                if (it.isFocused) scrollToCursor()
-                            }
-                            .testTag("note_content_input"),
-                        decorationBox = { innerTextField ->
-                            Box {
-                                if (contentValue.text.isEmpty()) {
-                                    Text(
-                                        text = "Write your thought...",
-                                        fontSize = 16.sp,
-                                        lineHeight = 26.sp,
-                                        color = CharcoalTertiary
-                                    )
+                    if (isReadingMode) {
+                        // Reading mode renders the same raw string as Markdown; nothing
+                        // is written back to the note, so saving and search are unchanged.
+                        MarkdownReadView(
+                            text = contentValue.text,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .testTag("note_markdown_preview")
+                        )
+                    } else {
+                        // BasicTextField (not OutlinedTextField) is required here: only it
+                        // exposes onTextLayout, which is what lets us compute the cursor
+                        // row and ask the parent scroll container to keep it above the
+                        // software keyboard. Styling is transparent either way.
+                        BasicTextField(
+                            value = contentValue,
+                            onValueChange = { newValue ->
+                                // Compose 1.7 exposes no onPaste callback, so the pasted
+                                // slice is recovered from the edit itself: a single change
+                                // that inserts several Markdown markers is a paste.
+                                val markdownPasted = MarkdownPasteDetector
+                                    .looksLikeMarkdownInsertion(contentValue.text, newValue.text)
+                                contentValue = newValue
+                                if (markdownPasted && !isReadingMode) {
+                                    isReadingMode = true
+                                    Toast.makeText(
+                                        context,
+                                        "已识别 Markdown，切换为阅读模式",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
-                                innerTextField()
+                                scrollToCursor()
+                            },
+                            onTextLayout = { contentLayoutResult = it },
+                            visualTransformation = contentVisualTransformation,
+                            textStyle = TextStyle(
+                                fontSize = 16.sp,
+                                lineHeight = 26.sp,
+                                color = CharcoalPrimary
+                            ),
+                            cursorBrush = SolidColor(AmberAccent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 240.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .bringIntoViewRequester(contentBringIntoView)
+                                .onFocusChanged {
+                                    contentFocused = it.isFocused
+                                    if (it.isFocused) scrollToCursor()
+                                }
+                                .testTag("note_content_input"),
+                            decorationBox = { innerTextField ->
+                                Box {
+                                    if (contentValue.text.isEmpty()) {
+                                        Text(
+                                            text = "Write your thought...",
+                                            fontSize = 16.sp,
+                                            lineHeight = 26.sp,
+                                            color = CharcoalTertiary
+                                        )
+                                    }
+                                    innerTextField()
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
 
                     // Extra room at the end: about half a screen of scroll, so the
                     // last lines can be lifted above the keyboard while typing.
