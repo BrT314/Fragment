@@ -519,6 +519,194 @@ fun NoteEditorSheet(
                     }
                 }
 
+                // Date & Metadata info with Undo / Redo and In-Note Search
+                val dateText = if (noteToEdit != null) {
+                    DateUtils.formatNoteDate(noteToEdit.updatedAt)
+                } else {
+                    "New thought"
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    AnimatedContent(
+                        targetState = isSearchOpen,
+                        transitionSpec = {
+                            fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(180))
+                        },
+                        label = "note_search_header_anim",
+                        modifier = Modifier.fillMaxWidth()
+                    ) { searchActive ->
+                        if (searchActive) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = WarmBackground,
+                                border = BorderStroke(1.dp, CardBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(38.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Search,
+                                        contentDescription = null,
+                                        tint = AmberAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    BasicTextField(
+                                        value = searchQuery,
+                                        onValueChange = { searchQuery = it },
+                                        textStyle = TextStyle(
+                                            fontSize = 13.sp,
+                                            color = CharcoalPrimary
+                                        ),
+                                        singleLine = true,
+                                        decorationBox = { innerTextField ->
+                                            if (searchQuery.isEmpty()) {
+                                                Text(
+                                                    text = "Find in note...",
+                                                    fontSize = 13.sp,
+                                                    color = CharcoalTertiary
+                                                )
+                                            }
+                                            innerTextField()
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .focusRequester(searchFocusRequester)
+                                    )
+                                    if (searchQuery.isNotBlank()) {
+                                        val countText = if (allMatches.isEmpty()) "0/0" else "${activeMatchIndex + 1}/${allMatches.size}"
+                                        Text(
+                                            text = countText,
+                                            fontSize = 12.sp,
+                                            color = CharcoalTertiary
+                                        )
+                                        Spacer(modifier = Modifier.width(2.dp))
+                                        IconButton(
+                                            onClick = {
+                                                if (allMatches.isNotEmpty()) {
+                                                    activeMatchIndex = (activeMatchIndex - 1 + allMatches.size) % allMatches.size
+                                                    scrollToMatch(activeMatchIndex)
+                                                }
+                                            },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.KeyboardArrowUp,
+                                                contentDescription = "Previous match",
+                                                tint = CharcoalSecondary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                if (allMatches.isNotEmpty()) {
+                                                    activeMatchIndex = (activeMatchIndex + 1) % allMatches.size
+                                                    scrollToMatch(activeMatchIndex)
+                                                }
+                                            },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.KeyboardArrowDown,
+                                                contentDescription = "Next match",
+                                                tint = CharcoalSecondary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            isSearchOpen = false
+                                            searchQuery = ""
+                                        },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Close search",
+                                            tint = CharcoalTertiary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = dateText,
+                                        fontSize = 13.sp,
+                                        color = CharcoalTertiary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+
+                                    Spacer(modifier = Modifier.width(4.dp))
+
+                                    val canUndo = undoStack.size > 1
+                                    val canRedo = redoStack.isNotEmpty()
+
+                                    IconButton(
+                                        onClick = { if (canUndo) performUndo() },
+                                        enabled = canUndo,
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Undo,
+                                            contentDescription = "Undo",
+                                            tint = if (canUndo) CharcoalSecondary else CharcoalTertiary.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { if (canRedo) performRedo() },
+                                        enabled = canRedo,
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Redo,
+                                            contentDescription = "Redo",
+                                            tint = if (canRedo) CharcoalSecondary else CharcoalTertiary.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = { isSearchOpen = true },
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Search,
+                                        contentDescription = "Search in note",
+                                        tint = CharcoalSecondary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Everything under the toolbar scrolls as one page, so a long note
                 // can always be scrolled instead of stopping at the last visible line.
                 Column(
@@ -527,194 +715,6 @@ fun NoteEditorSheet(
                         .fillMaxWidth()
                         .verticalScroll(editorScrollState)
                 ) {
-                    // Date & Metadata info with Undo / Redo and In-Note Search
-                    val dateText = if (noteToEdit != null) {
-                        DateUtils.formatNoteDate(noteToEdit.updatedAt)
-                    } else {
-                        "New thought"
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        AnimatedContent(
-                            targetState = isSearchOpen,
-                            transitionSpec = {
-                                fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(180))
-                            },
-                            label = "note_search_header_anim",
-                            modifier = Modifier.fillMaxWidth()
-                        ) { searchActive ->
-                            if (searchActive) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = WarmBackground,
-                                    border = BorderStroke(1.dp, CardBorder),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(38.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Search,
-                                            contentDescription = null,
-                                            tint = AmberAccent,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        BasicTextField(
-                                            value = searchQuery,
-                                            onValueChange = { searchQuery = it },
-                                            textStyle = TextStyle(
-                                                fontSize = 13.sp,
-                                                color = CharcoalPrimary
-                                            ),
-                                            singleLine = true,
-                                            decorationBox = { innerTextField ->
-                                                if (searchQuery.isEmpty()) {
-                                                    Text(
-                                                        text = "Find in note...",
-                                                        fontSize = 13.sp,
-                                                        color = CharcoalTertiary
-                                                    )
-                                                }
-                                                innerTextField()
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .focusRequester(searchFocusRequester)
-                                        )
-                                        if (searchQuery.isNotBlank()) {
-                                            val countText = if (allMatches.isEmpty()) "0/0" else "${activeMatchIndex + 1}/${allMatches.size}"
-                                            Text(
-                                                text = countText,
-                                                fontSize = 12.sp,
-                                                color = CharcoalTertiary
-                                            )
-                                            Spacer(modifier = Modifier.width(2.dp))
-                                            IconButton(
-                                                onClick = {
-                                                    if (allMatches.isNotEmpty()) {
-                                                        activeMatchIndex = (activeMatchIndex - 1 + allMatches.size) % allMatches.size
-                                                        scrollToMatch(activeMatchIndex)
-                                                    }
-                                                },
-                                                modifier = Modifier.size(24.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.KeyboardArrowUp,
-                                                    contentDescription = "Previous match",
-                                                    tint = CharcoalSecondary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = {
-                                                    if (allMatches.isNotEmpty()) {
-                                                        activeMatchIndex = (activeMatchIndex + 1) % allMatches.size
-                                                        scrollToMatch(activeMatchIndex)
-                                                    }
-                                                },
-                                                modifier = Modifier.size(24.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                                    contentDescription = "Next match",
-                                                    tint = CharcoalSecondary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                isSearchOpen = false
-                                                searchQuery = ""
-                                            },
-                                            modifier = Modifier.size(24.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Close search",
-                                                tint = CharcoalTertiary,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = dateText,
-                                            fontSize = 13.sp,
-                                            color = CharcoalTertiary,
-                                            fontWeight = FontWeight.Medium
-                                        )
-
-                                        Spacer(modifier = Modifier.width(4.dp))
-
-                                        val canUndo = undoStack.size > 1
-                                        val canRedo = redoStack.isNotEmpty()
-
-                                        IconButton(
-                                            onClick = { if (canUndo) performUndo() },
-                                            enabled = canUndo,
-                                            modifier = Modifier.size(26.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.Undo,
-                                                contentDescription = "Undo",
-                                                tint = if (canUndo) CharcoalSecondary else CharcoalTertiary.copy(alpha = 0.3f),
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-
-                                        IconButton(
-                                            onClick = { if (canRedo) performRedo() },
-                                            enabled = canRedo,
-                                            modifier = Modifier.size(26.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.Redo,
-                                                contentDescription = "Redo",
-                                                tint = if (canRedo) CharcoalSecondary else CharcoalTertiary.copy(alpha = 0.3f),
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-
-                                    IconButton(
-                                        onClick = { isSearchOpen = true },
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Search,
-                                            contentDescription = "Search in note",
-                                            tint = CharcoalSecondary,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     // Tag chips in note editor
                     val currentTags = availableTags.filter { selectedTagIds.contains(it.id) }
                     if (currentTags.isNotEmpty()) {
