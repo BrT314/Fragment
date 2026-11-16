@@ -1,0 +1,206 @@
+/* Reading-mode stylesheet: mirrors the warm paper theme used by the editor. */
+
+:root {
+  --paper: #F7F6F2;
+  --ink: #1E1D1B;
+  --ink-soft: #75716B;
+  --ink-faint: #A39F98;
+  --amber: #F09F33;
+  --amber-soft: #FDF4E7;
+  --card: #FFFFFF;
+  --line: #EFECE6;
+  --code-bg: #F1EDE5;
+  --code-inline: #F2EEE6;
+}
+
+html {
+  background: var(--paper);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  padding: 0 6px 56px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: -apple-system, "Noto Sans SC", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.72;
+  overflow-wrap: break-word;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#note {
+  max-width: 100%;
+}
+
+/* ---- header ---- */
+.tag-row {
+  display: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 0 2px;
+}
+
+.tag-chip {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: rgba(240, 159, 51, 0.15);
+  color: var(--amber);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+h1#title {
+  margin: 6px 0 2px;
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.6px;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.divider {
+  height: 0.8px;
+  background: var(--line);
+  margin: 8px 0 2px;
+}
+
+/* ---- body typography ---- */
+#content h1,
+#content h2,
+#content h3,
+#content h4 {
+  margin: 18px 0 6px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+#content h1 { font-size: 22px; }
+#content h2 { font-size: 19px; }
+#content h3 { font-size: 17px; }
+#content h4 { font-size: 16px; }
+
+#content p {
+  margin: 0 0 10px;
+}
+
+#content strong { font-weight: 700; }
+#content em { font-style: italic; }
+#content del { text-decoration: line-through; }
+
+#content ul,
+#content ol {
+  margin: 6px 0 10px;
+  padding-left: 22px;
+}
+
+#content li {
+  margin: 2px 0;
+}
+
+#content li::marker {
+  color: var(--amber);
+}
+
+#content blockquote {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-left: 3px solid rgba(240, 159, 51, 0.55);
+  border-radius: 0 6px 6px 0;
+  background: rgba(253, 244, 231, 0.55);
+  color: var(--ink-soft);
+}
+
+#content blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+#content code {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: var(--code-inline);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+#content pre {
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: var(--code-bg);
+  border-radius: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+#content pre code {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre;
+}
+
+#content a {
+  color: #C77A1A;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+#content table {
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 14px;
+}
+
+#content th,
+#content td {
+  border: 1px solid #EAE7E1;
+  padding: 6px 10px;
+}
+
+#content hr {
+  border: 0;
+  height: 0.8px;
+  background: var(--line);
+  margin: 14px 0;
+}
+
+/* ---- math ---- */
+.katex {
+  color: var(--ink);
+}
+
+.katex-display {
+  margin: 10px 0;
+  padding: 2px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* \text{中文} has no glyphs in the KaTeX fonts; fall back for CJK only. */
+.katex .mord.text {
+  font-family: KaTeX_Main, "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
+}
+
+/* ---- search ---- */
+mark.hit {
+  background: #FDE8BB;
+  color: inherit;
+  border-radius: 2px;
+  padding: 0;
+}
+
+mark.hit.active {
+  background: #F5A623;
+  color: #1E1D1B;
+}

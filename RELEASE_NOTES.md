@@ -1,21 +1,26 @@
-# Fragment v2.3.2 发布说明
+# Fragment v2.3.3 发布说明
 
-## 新功能：Markdown 阅读模式支持 LaTeX 数学公式
+## 重构：Markdown 阅读模式改用离线 KaTeX
 
-> 说明：本项目是 Kotlin / Jetpack Compose 原生 App，阅读模式用的是自研 Markdown 解析器，没有 JS 运行时，KaTeX（浏览器 JS 库）无法直接接入。因此公式采用**原生 Compose 排版**实现：不引入 WebView、不下载任何 CDN 资源、不需要联网，字体与配色沿用现有的暖白纸张风格。
+原生 Compose 解析器无法完整排版矩阵、`aligned` 多行对齐、`cases`、`array` 以及 `\mathbb`/`\mathfrak`/`\mathcal` 等数学字体，因此阅读模式改为 **WebView + 内置 KaTeX**，编辑模式保持纯原生 Compose 不变。
 
-### 1. 公式渲染
-- **行内公式**：支持 `$ ... $` 与 `\( ... \)`；分数以 `a/b` 的线性形式跟随正文排版，上下标用基线偏移呈现（如 `x₁`、`θ²`），不会打断换行。
-- **块级公式**：支持 `$$ ... $$` 与 `\[ ... \]`，居中显示，分数为真正的上下堆叠 + 横线；公式过宽时在公式块内部横向滚动，不会撑破页面。
-- **符号覆盖**：`\frac`、`\sqrt`、`\partial`、`\nabla`、`\cos/\sin/\tan/\log/\ln`、`\rightarrow/\to`、`\leftarrow`、`\Rightarrow`、`\sum`、`\prod`、`\int`、`\infty`、`\pm`、`\times`、`\cdot`、`\leq`、`\geq`、`\neq`、`\approx`、`\in`、`\subset`、`\cup`、`\cap`、`\exists`、`\forall`、全部希腊字母（`\alpha`～`\omega`、`\Gamma`～`\Omega`）以及上下标、`\text{}`、`\left(\right)` 等常见写法。
+### 1. 完全离线的公式渲染
+- 所有前端资源随 APK 打包，位于 `assets/math/`：`markdown-it`、`markdown-it-texmath`、`katex`、`copy-tex` 以及 KaTeX 全套 20 个 `.woff2` 字体（含 `KaTeX_AMS`、`KaTeX_Fraktur`、`KaTeX_Caligraphic`），总大小约 0.7 MB，不依赖任何 CDN。
+- KaTeX 配置 `throwOnError: false`、`output: 'html'`；分隔符同时支持 `$...$`、`$$...$$`、`\(...\)`、`\[...\]` 与 `\begin{...}` 环境。
+- 超宽公式（大矩阵、长多行推导）在公式块内部横向滑动，不撑破屏幕。
+- `\text{中文}` 在 KaTeX 字体缺字形时回退到系统中文字体，避免方块字。
 
-### 2. 语法隔离与防误判
-- 公式在 Markdown 解析**之前**被单独摘出，公式里的 `_`、`*`、`^` 不会再被当成斜体 / 粗体 / 下标标记，公式结构保持完整。
-- 金额防误判：`$10`、`$50`、`$1,000`、`$10，` 这类只有数字和标点的内容不会被当作公式；开 `$` 后紧跟空格、闭 `$` 前是空格、闭 `$` 后紧跟数字的情况也一律按普通文本处理。
+### 2. Compose 集成与单层滚动
+- 新增 `MarkdownWebView`：`AndroidView` + `WebViewAssetLoader`（`https://appassets.androidplatform.net/` 映射 `assets/`，规避 `file://` 的字体跨域限制）。
+- 阅读模式只有一层滚动：标签、标题、正文全部在 WebView 内一并渲染，顶部 Save 栏和日期/撤销/搜索工具栏保持固定，不再出现 Compose 滚动套 WebView 滚动的双层卡顿。
+- 安全与离线：`blockNetworkLoads = true`、关闭文件/内容访问、所有非本地资源请求直接返回空响应；WebView 销毁时 `destroy()` 释放内存。
 
-### 3. 粘贴识别同步增强
-- 粘贴内容里出现 `$$...$$` 或 `\[...\]` 块级公式时，直接判定为 Markdown 并切换到阅读模式。
-- 出现 `\(...\)`，或包含 `\frac`、`\rightarrow` 等命令的 `$...$` 时，作为一项结构特征参与判定（与标题、列表等特征累计）。
+### 3. 阅读态页内搜索
+- 阅读模式下放大镜仍可用：输入关键词后由页面脚本遍历文本节点包裹 `<mark>` 高亮，并 `scrollIntoView` 到当前匹配。
+- 高亮会跳过 KaTeX 公式内部节点，不会破坏公式结构；匹配计数改为页面内实际命中数，上/下一个按钮同样生效。
 
-**版本号：** 2.3.2 (versionCode 16)  
+### 4. 视觉对齐
+- `theme.css` 复刻暖白纸张风格：背景 `#F7F6F2`、正文 `#1E1D1B`、`line-height: 1.72`、暖金色引用块左边框与浅米色圆角代码块、行内代码底色，标签胶囊与标题配色与编辑态一致。
+
+**版本号：** 2.3.3 (versionCode 17)  
 **最低支持系统：** Android 7.0 (API 24)

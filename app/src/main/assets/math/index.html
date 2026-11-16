@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="light">
+<link rel="stylesheet" href="katex.min.css">
+<link rel="stylesheet" href="texmath.css">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<main id="note">
+  <div id="tagRow" class="tag-row"></div>
+  <h1 id="title"></h1>
+  <div class="divider"></div>
+  <article id="content"></article>
+</main>
+<script src="markdown-it.min.js"></script>
+<script src="katex.min.js"></script>
+<script src="markdown-it-texmath.js"></script>
+<script src="copy-tex.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  // Same delimiter set the app promises: $...$, $$...$$, \(...\), \[...\]
+  // and \begin{...}...\end{...} environments.
+  var md = markdownit({ html: false, breaks: true, linkify: true }).use(texmath, {
+    engine: katex,
+    delimiters: ["dollars", "brackets", "beg_end"],
+    katexOptions: { throwOnError: false, output: "html" }
+  });
+
+  var body = document.getElementById("content");
+  var titleNode = document.getElementById("title");
+  var tagRow = document.getElementById("tagRow");
+  var hits = [];
+
+  window.renderNote = function (payload) {
+    titleNode.textContent = payload.title || "";
+    tagRow.innerHTML = "";
+    var names = payload.tags || [];
+    names.forEach(function (name) {
+      var chip = document.createElement("span");
+      chip.className = "tag-chip";
+      chip.textContent = "#" + name;
+      tagRow.appendChild(chip);
+    });
+    tagRow.style.display = names.length ? "flex" : "none";
+    body.innerHTML = md.render(payload.body || "");
+    hits = [];
+    return true;
+  };
+
+  // ---- in-page search -----------------------------------------------------
+  // KaTeX subtrees are skipped: wrapping glyphs in <mark> would break the
+  // layout of a rendered formula.
+  function isSkipped(node) {
+    var el = node.parentElement;
+    if (!el) return true;
+    if (el.closest(".katex")) return true;
+    if (el.closest("mark")) return true;
+    if (el.closest("script")) return true;
+    return false;
+  }
+
+  window.clearSearch = function () {
+    hits.forEach(function (mark) {
+      var parent = mark.parentNode;
+      if (!parent) return;
+      parent.replaceChild(document.createTextNode(mark.textContent), mark);
+      parent.normalize();
+    });
+    hits = [];
+    return 0;
+  };
+
+  window.findInNote = function (query, active) {
+    window.clearSearch();
+    if (!query) return 0;
+
+    var walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        if (isSkipped(node)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+
+    var nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+
+    var needle = String(query).toLowerCase();
+    nodes.forEach(function (node) {
+      var text = node.nodeValue;
+      var lower = text.toLowerCase();
+      var from = 0;
+      var index = lower.indexOf(needle, from);
+      if (index < 0) return;
+
+      var frag = document.createDocumentFragment();
+      while (index >= 0) {
+        frag.appendChild(document.createTextNode(text.slice(from, index)));
+        var mark = document.createElement("mark");
+        mark.className = "hit";
+        mark.textContent = text.slice(index, index + needle.length);
+        frag.appendChild(mark);
+        hits.push(mark);
+        from = index + needle.length;
+        index = lower.indexOf(needle, from);
+      }
+      frag.appendChild(document.createTextNode(text.slice(from)));
+      node.parentNode.replaceChild(frag, node);
+    });
+
+    window.scrollToHit(active);
+    return hits.length;
+  };
+
+  window.scrollToHit = function (index) {
+    if (!hits.length) return 0;
+    hits.forEach(function (mark) { mark.classList.remove("active"); });
+    var i = ((index % hits.length) + hits.length) % hits.length;
+    hits[i].classList.add("active");
+    hits[i].scrollIntoView({ block: "center", inline: "nearest" });
+    return hits.length;
+  };
+})();
+</script>
+</body>
+</html>

@@ -143,6 +143,8 @@ fun NoteEditorSheet(
     // note still stores one raw string, so saving, search and undo/redo are
     // untouched by it.
     var isReadingMode by remember { mutableStateOf(false) }
+    // Match count reported by the WebView search while reading.
+    var readingMatchCount by remember { mutableStateOf(0) }
     val context = LocalContext.current
 
     // Used to scroll the content field's cursor into the visible area when the
@@ -255,6 +257,8 @@ fun NoteEditorSheet(
 
     // Visual transformations for search highlighting
     val currentMatch = allMatches.getOrNull(activeMatchIndex)
+    // Reading mode counts matches inside the rendered page; formulas are skipped.
+    val matchTotal = if (isReadingMode) readingMatchCount else allMatches.size
 
     val titleVisualTransformation = remember(searchQuery, currentMatch) {
         val activeOffset = if (currentMatch?.isTitle == true) currentMatch.index else null
@@ -597,7 +601,11 @@ fun NoteEditorSheet(
                                             .focusRequester(searchFocusRequester)
                                     )
                                     if (searchQuery.isNotBlank()) {
-                                        val countText = if (allMatches.isEmpty()) "0/0" else "${activeMatchIndex + 1}/${allMatches.size}"
+                                        val countText = if (matchTotal == 0) {
+                                            "0/0"
+                                        } else {
+                                            "${(activeMatchIndex % matchTotal) + 1}/$matchTotal"
+                                        }
                                         Text(
                                             text = countText,
                                             fontSize = 12.sp,
@@ -606,8 +614,8 @@ fun NoteEditorSheet(
                                         Spacer(modifier = Modifier.width(2.dp))
                                         IconButton(
                                             onClick = {
-                                                if (allMatches.isNotEmpty()) {
-                                                    activeMatchIndex = (activeMatchIndex - 1 + allMatches.size) % allMatches.size
+                                                if (matchTotal > 0) {
+                                                    activeMatchIndex = (activeMatchIndex - 1 + matchTotal) % matchTotal
                                                     scrollToMatch(activeMatchIndex)
                                                 }
                                             },
@@ -622,8 +630,8 @@ fun NoteEditorSheet(
                                         }
                                         IconButton(
                                             onClick = {
-                                                if (allMatches.isNotEmpty()) {
-                                                    activeMatchIndex = (activeMatchIndex + 1) % allMatches.size
+                                                if (matchTotal > 0) {
+                                                    activeMatchIndex = (activeMatchIndex + 1) % matchTotal
                                                     scrollToMatch(activeMatchIndex)
                                                 }
                                             },
@@ -732,6 +740,24 @@ fun NoteEditorSheet(
                     }
                 }
 
+                // Reading mode is its own single scroll container: the rendered page
+                // (tags + title + Markdown/KaTeX) scrolls inside the WebView while the
+                // Save bar and the tools row above stay fixed.
+                if (isReadingMode) {
+                    MarkdownWebView(
+                        title = title.ifBlank { "Untitled" },
+                        tagNames = availableTags
+                            .filter { selectedTagIds.contains(it.id) }
+                            .map { it.name },
+                        body = contentValue.text,
+                        searchQuery = if (isSearchOpen) searchQuery else "",
+                        activeMatchIndex = activeMatchIndex,
+                        onMatchCount = { readingMatchCount = it },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                } else {
                 // Everything under the toolbar scrolls as one page, so a long note
                 // can always be scrolled instead of stopping at the last visible line.
                 Column(
@@ -810,18 +836,7 @@ fun NoteEditorSheet(
 
                     // Content input grows with the text instead of scrolling inside
                     // its own box, so the page keeps scrolling however long the note.
-                    if (isReadingMode) {
-                        // Reading mode renders the same raw string as Markdown; nothing
-                        // is written back to the note, so saving and search are unchanged.
-                        MarkdownReadView(
-                            text = contentValue.text,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                                .testTag("note_markdown_preview")
-                        )
-                    } else {
-                        // BasicTextField (not OutlinedTextField) is required here: only it
+                    // BasicTextField (not OutlinedTextField) is required here: only it
                         // exposes onTextLayout, which is what lets us compute the cursor
                         // row and ask the parent scroll container to keep it above the
                         // software keyboard. Styling is transparent either way.
@@ -876,11 +891,11 @@ fun NoteEditorSheet(
                                 }
                             }
                         )
-                    }
 
                     // Extra room at the end: about half a screen of scroll, so the
                     // last lines can be lifted above the keyboard while typing.
                     Spacer(modifier = Modifier.height(280.dp))
+                }
                 }
             }
         }
