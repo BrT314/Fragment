@@ -74,6 +74,27 @@ class FragmentsRepository(
         tagDao.updateTags(orderedTags.mapIndexed { index, tag -> tag.copy(orderIndex = index) })
     }
 
+    /**
+     * Renames a tag in place. Notes reference tags by id through the cross-ref
+     * table, so the new name shows up on every card chip, in every note and in
+     * the tag folders as soon as the tags flow emits - no note rewrite needed.
+     *
+     * Blank or identical names are ignored, and an existing name (ignoring case)
+     * is rejected so one note can never carry the same tag twice.
+     */
+    suspend fun renameTag(tagId: Long, newName: String): TagRenameResult {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return TagRenameResult.Unchanged
+        val allTags = tagDao.getAllTagsList()
+        val current = allTags.firstOrNull { it.id == tagId } ?: return TagRenameResult.Missing
+        if (current.name == trimmed) return TagRenameResult.Unchanged
+        if (allTags.any { it.id != tagId && it.name.equals(trimmed, ignoreCase = true) }) {
+            return TagRenameResult.Duplicate
+        }
+        tagDao.updateTags(listOf(current.copy(name = trimmed)))
+        return TagRenameResult.Renamed
+    }
+
     suspend fun setNoteTags(noteId: Long, tagIds: List<Long>) {
         tagDao.deleteCrossRefsForNote(noteId)
         val refs = tagIds.distinct().map { NoteTagCrossRef(noteId = noteId, tagId = it) }
@@ -175,3 +196,6 @@ class FragmentsRepository(
         payload.tasks?.forEach { task -> taskDao.insertTask(task) }
     }
 }
+
+/** Outcome of [FragmentsRepository.renameTag]. */
+enum class TagRenameResult { Renamed, Unchanged, Duplicate, Missing }

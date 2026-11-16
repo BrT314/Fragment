@@ -192,6 +192,7 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                             onDeleteNote = { viewModel.deleteNote(it) },
                             onReorderNotes = { viewModel.reorderNotes(it) },
                             onReorderTags = { viewModel.reorderTags(it) },
+                            onRenameTag = { tagId, name -> viewModel.renameTag(tagId, name) },
                             onActiveTagChange = { viewModel.setActiveTagFilter(it) },
                             onAddNote = { tagIds -> viewModel.openCreateNote(tagIds) }
                         )

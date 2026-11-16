@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
@@ -36,9 +37,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PushPin
@@ -66,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +80,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,6 +112,7 @@ fun NotesScreen(
     onReorderNotes: (List<Note>) -> Unit = {},
     onAddNote: (List<Long>?) -> Unit = {},
     onReorderTags: (List<Tag>) -> Unit = {},
+    onRenameTag: (Long, String) -> Unit = { _, _ -> },
     onActiveTagChange: (Long?) -> Unit = {},
     noteEditorOpen: Boolean = false,
     tags: List<Tag> = emptyList(),
@@ -116,6 +123,29 @@ fun NotesScreen(
     var viewMode by remember { mutableStateOf("all") } // "all" | "tags"
     var selectedTagId by remember { mutableStateOf<Long?>(null) } // null = category list, -1L = untagged, or tag.id
     var showAboutDialog by remember { mutableStateOf(false) }
+
+    // Inline rename of the tag shown in the detail header (long-press its title).
+    // Only the tag row changes: notes reference it by id, so every card chip and
+    // folder label refreshes from the tags flow.
+    var isRenamingTag by remember { mutableStateOf(false) }
+    var tagRenameDraft by remember { mutableStateOf("") }
+    val tagRenameFocusRequester = remember { FocusRequester() }
+
+    fun commitTagRename() {
+        val targetId = selectedTagId ?: return
+        val currentName = tags.firstOrNull { it.id == targetId }?.name ?: return
+        val trimmed = tagRenameDraft.trim()
+        if (trimmed.isEmpty() || trimmed == currentName) {
+            isRenamingTag = false
+            return
+        }
+        if (tags.any { it.id != targetId && it.name.equals(trimmed, ignoreCase = true) }) {
+            Toast.makeText(context, "已存在同名标签", Toast.LENGTH_SHORT).show()
+            return
+        }
+        onRenameTag(targetId, trimmed)
+        isRenamingTag = false
+    }
 
     // Global search state triggered by long-pressing the "Notes" title
     var isGlobalSearching by remember { mutableStateOf(false) }
@@ -132,6 +162,13 @@ fun NotesScreen(
         if (isGlobalSearching) {
             delay(120L)
             globalSearchFocusRequester.requestFocus()
+        }
+    }
+
+    LaunchedEffect(isRenamingTag) {
+        if (isRenamingTag) {
+            delay(80L)
+            tagRenameFocusRequester.requestFocus()
         }
     }
 
@@ -161,7 +198,9 @@ fun NotesScreen(
     // tag detail -> tag folders -> the full note stream. While the note editor is
     // open its own handler owns the back gesture, even from a tag folder.
     BackHandler(enabled = !noteEditorOpen && !isGlobalSearching && (viewMode == "tags" || selectedTagId != null)) {
-        if (selectedTagId != null) {
+        if (isRenamingTag) {
+            isRenamingTag = false
+        } else if (selectedTagId != null) {
             selectedTagId = null
         } else {
             viewMode = "all"
@@ -416,14 +455,106 @@ fun NotesScreen(
                                             color = CharcoalSecondary
                                         )
                                     }
-                                    Text(
-                                        text = if (selectedTagId == -1L) "Untagged" else "#${tags.find { it.id == selectedTagId }?.name ?: "Tag"}",
-                                        fontSize = 34.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = CharcoalPrimary,
-                                        letterSpacing = (-0.6).sp,
-                                        modifier = Modifier.testTag("notes_page_title")
+                                    val tagTitleInteraction = remember { MutableInteractionSource() }
+                                    val isTagTitlePressed by tagTitleInteraction.collectIsPressedAsState()
+                                    val tagTitleScale by animateFloatAsState(
+                                        targetValue = if (isTagTitlePressed) 0.96f else 1f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        label = "tag_title_scale"
                                     )
+                                    val tagTitleName = tags.firstOrNull { it.id == selectedTagId }?.name ?: "Tag"
+                                    AnimatedContent(
+                                        targetState = isRenamingTag,
+                                        transitionSpec = {
+                                            fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(120))
+                                        },
+                                        label = "tag_title_rename_anim"
+                                    ) { renaming ->
+                                        if (renaming && selectedTagId != -1L) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "#",
+                                                    fontSize = 34.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = CharcoalPrimary,
+                                                    letterSpacing = (-0.6).sp
+                                                )
+                                                BasicTextField(
+                                                    value = tagRenameDraft,
+                                                    onValueChange = { tagRenameDraft = it },
+                                                    singleLine = true,
+                                                    textStyle = TextStyle(
+                                                        fontSize = 34.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = CharcoalPrimary,
+                                                        letterSpacing = (-0.6).sp
+                                                    ),
+                                                    cursorBrush = SolidColor(AmberAccent),
+                                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                                    keyboardActions = KeyboardActions(onDone = { commitTagRename() }),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .focusRequester(tagRenameFocusRequester)
+                                                        .testTag("tag_rename_input")
+                                                )
+                                                IconButton(
+                                                    onClick = { commitTagRename() },
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .testTag("tag_rename_confirm")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = "Save tag name",
+                                                        tint = AmberAccent,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { isRenamingTag = false },
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .testTag("tag_rename_cancel")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Close,
+                                                        contentDescription = "Cancel rename",
+                                                        tint = CharcoalSecondary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            Text(
+                                                text = if (selectedTagId == -1L) "Untagged" else "#$tagTitleName",
+                                                fontSize = 34.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = CharcoalPrimary,
+                                                letterSpacing = (-0.6).sp,
+                                                modifier = Modifier
+                                                    .graphicsLayer {
+                                                        scaleX = tagTitleScale
+                                                        scaleY = tagTitleScale
+                                                    }
+                                                    .combinedClickable(
+                                                        interactionSource = tagTitleInteraction,
+                                                        indication = null,
+                                                        onClick = { },
+                                                        onLongClick = {
+                                                            if (selectedTagId != -1L) {
+                                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                tagRenameDraft = tagTitleName
+                                                                isRenamingTag = true
+                                                            }
+                                                        }
+                                                    )
+                                                    .testTag("notes_page_title")
+                                            )
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     val count = filteredNotes.size
                                     Text(

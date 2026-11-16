@@ -231,6 +231,16 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * Renames a tag in place; notes reference it by id, so every chip and folder
+     * label refreshes from the tags flow without touching the notes themselves.
+     */
+    fun renameTag(tagId: Long, newName: String) {
+        viewModelScope.launch {
+            repository.renameTag(tagId, newName)
+        }
+    }
+
     fun saveNote(
         title: String,
         content: String,
