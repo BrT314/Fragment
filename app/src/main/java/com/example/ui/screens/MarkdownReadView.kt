@@ -58,6 +58,7 @@ internal sealed interface MarkdownBlock {
     data class Ordered(val marker: String, val text: String, val depth: Int) : MarkdownBlock
     data class Quote(val text: String) : MarkdownBlock
     data class Code(val code: String, val language: String?) : MarkdownBlock
+    data class Math(val latex: String) : MarkdownBlock
     object Divider : MarkdownBlock
 }
 
@@ -82,12 +83,48 @@ internal fun parseMarkdown(text: String): List<MarkdownBlock> {
     }
 
     var index = 0
+
+    // Display math ($$ ... $$ or \[ ... \]) is lifted out of the paragraph flow
+    // so it can be laid out centered with real fractions and scrollable width.
+    fun readMathBlock(): String {
+        val first = lines[index].trim()
+        val open = if (first.startsWith("$$")) "$$" else "\\["
+        val close = if (open == "$$") "$$" else "\\]"
+        val rest = first.substring(open.length)
+        if (rest.contains(close)) {
+            index++
+            return rest.substringBefore(close).trim()
+        }
+        val body = StringBuilder(rest.trim())
+        index++
+        while (index < lines.size && !lines[index].trim().contains(close)) {
+            if (body.isNotEmpty()) body.append('\n')
+            body.append(lines[index].trim())
+            index++
+        }
+        if (index < lines.size) {
+            val closing = lines[index].trim().substringBefore(close).trim()
+            if (closing.isNotEmpty()) {
+                if (body.isNotEmpty()) body.append('\n')
+                body.append(closing)
+            }
+            index++
+        }
+        return body.toString().trim()
+    }
+
     while (index < lines.size) {
         val line = lines[index]
         val trimmed = line.trim()
         val heading = headingRegex.find(trimmed)
         val bullet = bulletRegex.find(line)
         val ordered = orderedRegex.find(line)
+        if (trimmed.startsWith("$$") || trimmed.startsWith("\\[")) {
+            flushParagraph()
+            val latex = readMathBlock()
+            if (latex.isNotEmpty()) blocks += MarkdownBlock.Math(latex)
+            continue
+        }
         when {
             // Fenced code block: keep the raw lines until the closing fence.
             trimmed.startsWith("```") -> {
@@ -299,6 +336,13 @@ fun MarkdownReadView(text: String, modifier: Modifier = Modifier) {
                     }
                 }
 
+                is MarkdownBlock.Math -> {
+                    MathBlockView(
+                        latex = block.latex,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                    )
+                }
+
                 MarkdownBlock.Divider -> {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 8.dp),
@@ -311,8 +355,32 @@ fun MarkdownReadView(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-private fun inlineAnnotated(text: String): AnnotatedString =
-    buildAnnotatedString { appendInline(text) }
+private fun inlineAnnotated(text: String): AnnotatedString = buildAnnotatedString {
+    var cursor = 0
+    val plain = StringBuilder()
+
+    fun flushPlain() {
+        if (plain.isNotEmpty()) {
+            appendInline(plain.toString())
+            plain.setLength(0)
+        }
+    }
+
+    // Math runs are taken out before inline emphasis is applied, so `_`, `*`
+    // and `^` inside a formula are never mistaken for Markdown markers.
+    while (cursor < text.length) {
+        val math = matchInlineMath(text, cursor)
+        if (math != null) {
+            flushPlain()
+            append(mathAnnotated(math.first, 11.sp))
+            cursor = math.second
+        } else {
+            plain.append(text[cursor])
+            cursor++
+        }
+    }
+    flushPlain()
+}
 
 /** Small recursive scanner for the inline markers; unknown markers stay literal. */
 private fun AnnotatedString.Builder.appendInline(text: String) {
@@ -375,6 +443,10 @@ internal object MarkdownPasteDetector {
     private val quote = Regex("""(?m)^>\s+\S""")
     private val link = Regex("""\[[^\]\n]+\]\([^)\n]+\)""")
     private val inlineCode = Regex("""`[^`\n]+`""")
+    private val displayMath = Regex("""\$\$[\s\S]+?\$\$""")
+    private val bracketMath = Regex("""\\\[[\s\S]+?\\\]""")
+    private val parenMath = Regex("""\\\([\s\S]+?\\\)""")
+    private val inlineMathCommand = Regex("""(?<!\\)\$[^$\n]*\\[A-Za-z]+[^$\n]*\$""")
 
     fun looksLikeMarkdownInsertion(previous: String, updated: String): Boolean {
         if (updated.length - previous.length < MIN_INSERTION) return false
@@ -385,6 +457,8 @@ internal object MarkdownPasteDetector {
         val candidate = text.trim()
         if (candidate.length < MIN_INSERTION) return false
         if (candidate.contains("```")) return true
+        // Display math is unambiguous: a pasted $$...$$ or \[...\] block is enough.
+        if (displayMath.containsMatchIn(candidate) || bracketMath.containsMatchIn(candidate)) return true
         var markers = 0
         if (heading.containsMatchIn(candidate)) markers++
         if (bold.containsMatchIn(candidate)) markers++
@@ -392,6 +466,7 @@ internal object MarkdownPasteDetector {
         if (quote.containsMatchIn(candidate)) markers++
         if (link.containsMatchIn(candidate)) markers++
         if (inlineCode.containsMatchIn(candidate)) markers++
+        if (parenMath.containsMatchIn(candidate) || inlineMathCommand.containsMatchIn(candidate)) markers++
         return markers >= 2
     }
 
