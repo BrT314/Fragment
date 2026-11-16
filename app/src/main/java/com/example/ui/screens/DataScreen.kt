@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -231,7 +232,7 @@ fun DataScreen(
             .background(WarmBackground)
             .statusBarsPadding()
             .testTag("data_screen"),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 28.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 110.dp)
     ) {
         // Title + subtitle
         item {
@@ -252,7 +253,7 @@ fun DataScreen(
                         .size(width = 22.dp, height = 17.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "View and manage your data",
                 fontSize = 14.sp,
@@ -265,7 +266,7 @@ fun DataScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 22.dp),
+                    .padding(top = 32.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 StatColumn(
@@ -309,14 +310,14 @@ fun DataScreen(
 
         // Export section
         item {
-            Column(modifier = Modifier.padding(top = 30.dp)) {
+            Column(modifier = Modifier.padding(top = 36.dp)) {
                 SectionHeading(
                     icon = Icons.Outlined.Upload,
                     title = "Export Notes Archive",
                     subtitle = "Export your notes, tags and tasks"
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -348,14 +349,14 @@ fun DataScreen(
 
         // Restore section
         item {
-            Spacer(modifier = Modifier.height(30.dp))
+            Spacer(modifier = Modifier.height(36.dp))
             SectionHeading(
                 icon = Icons.Outlined.Download,
                 title = "Restore from Backup",
                 subtitle = "Bring back your archive"
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Column(
                 modifier = Modifier
@@ -368,9 +369,11 @@ fun DataScreen(
                     .clickable(enabled = !isParsing && !isRestoring) {
                         filePicker.launch(arrayOf("*/*"))
                     }
-                    .padding(vertical = 30.dp)
+                    .heightIn(min = 190.dp)
+                    .padding(horizontal = 24.dp)
                     .testTag("choose_backup_file"),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
                 Icon(
                     imageVector = Icons.Outlined.UploadFile,
@@ -497,7 +500,7 @@ private fun StatColumn(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         icon()
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = value,
             fontSize = 26.sp,
@@ -505,7 +508,7 @@ private fun StatColumn(
             color = CharcoalPrimary,
             letterSpacing = (-0.4).sp
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
             fontSize = 13.sp,
