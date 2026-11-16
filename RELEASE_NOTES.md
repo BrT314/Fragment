@@ -1,26 +1,29 @@
-# Fragment v2.3.3 发布说明
+# Fragment v2.3.4 发布说明
 
-## 重构：Markdown 阅读模式改用离线 KaTeX
+## 界面重构：Data 页对齐新的暖白极简设计
 
-原生 Compose 解析器无法完整排版矩阵、`aligned` 多行对齐、`cases`、`array` 以及 `\mathbb`/`\mathfrak`/`\mathcal` 等数学字体，因此阅读模式改为 **WebView + 内置 KaTeX**，编辑模式保持纯原生 Compose 不变。
+只改视觉表现，业务逻辑一行未动：Notes / Tags / Untagged 数字仍实时来自数据库（`notes.size`、`tags.size`、`noteTagsMap` 统计的未打标签数），导出格式下拉、Export ZIP（含附件清单的备份逻辑）、点击选择文件恢复备份、解析与恢复的确认弹窗、成功/失败提示全部保留。
 
-### 1. 完全离线的公式渲染
-- 所有前端资源随 APK 打包，位于 `assets/math/`：`markdown-it`、`markdown-it-texmath`、`katex`、`copy-tex` 以及 KaTeX 全套 20 个 `.woff2` 字体（含 `KaTeX_AMS`、`KaTeX_Fraktur`、`KaTeX_Caligraphic`），总大小约 0.7 MB，不依赖任何 CDN。
-- KaTeX 配置 `throwOnError: false`、`output: 'html'`；分隔符同时支持 `$...$`、`$$...$$`、`\(...\)`、`\[...\]` 与 `\begin{...}` 环境。
-- 超宽公式（大矩阵、长多行推导）在公式块内部横向滑动，不撑破屏幕。
-- `\text{中文}` 在 KaTeX 字体缺字形时回退到系统中文字体，避免方块字。
+### 1. 标题区
+- 大标题改为 `Data`，右侧跟随三柱递增的浅灰统计小图标（Canvas 矢量绘制），下方副标题 `View and manage your data`。
 
-### 2. Compose 集成与单层滚动
-- 新增 `MarkdownWebView`：`AndroidView` + `WebViewAssetLoader`（`https://appassets.androidplatform.net/` 映射 `assets/`，规避 `file://` 的字体跨域限制）。
-- 阅读模式只有一层滚动：标签、标题、正文全部在 WebView 内一并渲染，顶部 Save 栏和日期/撤销/搜索工具栏保持固定，不再出现 Compose 滚动套 WebView 滚动的双层卡顿。
-- 安全与离线：`blockNetworkLoads = true`、关闭文件/内容访问、所有非本地资源请求直接返回空响应；WebView 销毁时 `destroy()` 释放内存。
+### 2. 三栏数据概览
+- 横向均分三列，列间以极细浅灰竖线分隔；每列为「暖金色图标 → 加粗大号数字 → 浅灰小字标签」。
+- Notes 用线框文档图标，Untagged 用线框文件夹图标，Tags 图标按参考图重新绘制（见下）。
 
-### 3. 阅读态页内搜索
-- 阅读模式下放大镜仍可用：输入关键词后由页面脚本遍历文本节点包裹 `<mark>` 高亮，并 `scrollIntoView` 到当前匹配。
-- 高亮会跳过 KaTeX 公式内部节点，不会破坏公式结构；匹配计数改为页面内实际命中数，上/下一个按钮同样生效。
+### 3. Tags 图标（矢量）
+- 未使用位图：以 Compose `Canvas` 按参考图绘制——旋转 -45° 的标签轮廓（右上角圆角、左下为尖角），内部右上角一个实心圆点，线条粗细与另外两个统计图标一致，任意分辨率下清晰。
 
-### 4. 视觉对齐
-- `theme.css` 复刻暖白纸张风格：背景 `#F7F6F2`、正文 `#1E1D1B`、`line-height: 1.72`、暖金色引用块左边框与浅米色圆角代码块、行内代码底色，标签胶囊与标题配色与编辑态一致。
+### 4. Export Notes Archive
+- 左侧暖金色上传托盘图标 + 主标题 + 副标题 `Export your notes, tags and tasks`。
+- 两个并排胶囊按钮：左边是浅米白底的下拉框（文档图标 + 当前格式 + 下拉箭头，菜单里仍是原有的 Plain Text (.txt) / Markdown (.md)），右边是暖杏色 `Export ZIP` 按钮（下载图标），点击仍走原来的导出确认弹窗。
 
-**版本号：** 2.3.3 (versionCode 17)  
+### 5. Restore from Backup
+- 左侧暖金色下载托盘图标 + 主标题 + 副标题 `Bring back your archive`。
+- 大号圆角虚线卡片，居中显示带向上箭头的文档图标与 `Tap to select a file or drop it here`，点击仍打开系统文件选择器；选中文件后的摘要与 `Restore Data` 按钮保持原样。
+
+### 6. 底栏
+- 选中的 Tab 下方新增 16dp 暖金色短横线指示器，与参考图一致。
+
+**版本号：** 2.3.4 (versionCode 18)  
 **最低支持系统：** Android 7.0 (API 24)

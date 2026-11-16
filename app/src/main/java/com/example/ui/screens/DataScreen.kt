@@ -9,6 +9,7 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,12 +31,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,9 +61,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -211,6 +223,7 @@ fun DataScreen(
     val untaggedNotesCount = remember(notes, noteTagsMap) {
         notes.count { note -> noteTagsMap[note.id].isNullOrEmpty() }
     }
+    val canExport = !isExporting && notes.isNotEmpty()
 
     LazyColumn(
         modifier = modifier
@@ -222,20 +235,28 @@ fun DataScreen(
     ) {
         // Title + subtitle
         item {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = "Data",
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CharcoalPrimary,
+                    letterSpacing = (-0.8).sp,
+                    modifier = Modifier.testTag("data_page_title")
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                TrendGlyph(
+                    color = CharcoalTertiary.copy(alpha = 0.5f),
+                    modifier = Modifier
+                        .padding(bottom = 10.dp)
+                        .size(width = 22.dp, height = 17.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Backup & Restore",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                color = CharcoalPrimary,
-                letterSpacing = (-0.5).sp,
-                modifier = Modifier.testTag("data_page_title")
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Keep your notes safe. Back up anytime, restore when needed.",
-                fontSize = 13.sp,
-                color = CharcoalSecondary,
-                lineHeight = 18.sp
+                text = "View and manage your data",
+                fontSize = 14.sp,
+                color = CharcoalSecondary
             )
         }
 
@@ -244,92 +265,73 @@ fun DataScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 24.dp),
+                    .padding(top = 22.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 StatColumn(
                     label = "Notes",
                     value = notes.size.toString(),
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Description,
+                        contentDescription = null,
+                        tint = AmberAccent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
                 StatDivider()
                 StatColumn(
                     label = "Tags",
                     value = tags.size.toString(),
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    TagGlyph(
+                        color = AmberAccent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
                 StatDivider()
                 StatColumn(
                     label = "Untagged",
                     value = untaggedNotesCount.toString(),
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Folder,
+                        contentDescription = null,
+                        tint = AmberAccent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
         }
 
         // Export section
         item {
-            Column(modifier = Modifier.padding(top = 32.dp)) {
+            Column(modifier = Modifier.padding(top = 30.dp)) {
                 SectionHeading(
-                    icon = Icons.Outlined.Download,
+                    icon = Icons.Outlined.Upload,
                     title = "Export Notes Archive",
-                    subtitle = "Choose a file format and export your notes, tags and tasks as a single archive."
+                    subtitle = "Export your notes, tags and tasks"
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Text(
-                    text = "File Format",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = CharcoalSecondary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FormatPill(
-                        title = "Plain Text (.txt)",
-                        isSelected = exportFormat == "txt",
-                        onClick = { exportFormat = "txt" },
+                    FormatDropdown(
+                        format = exportFormat,
+                        onSelect = { exportFormat = it },
                         modifier = Modifier.weight(1f)
                     )
-                    FormatPill(
-                        title = "Markdown (.md)",
-                        isSelected = exportFormat == "md",
-                        onClick = { exportFormat = "md" },
+                    ExportArchiveButton(
+                        enabled = canExport,
+                        isExporting = isExporting,
+                        onClick = { showExportDialog = true },
                         modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                val canExport = !isExporting && notes.isNotEmpty()
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(25.dp))
-                        .clickable(enabled = canExport) { showExportDialog = true }
-                        .testTag("export_zip_button"),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Download,
-                        contentDescription = null,
-                        tint = if (canExport) CharcoalSecondary else CharcoalTertiary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = if (isExporting) "Generating Archive..." else "Export ZIP",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (canExport) CharcoalSecondary else CharcoalTertiary
                     )
                 }
 
@@ -344,37 +346,29 @@ fun DataScreen(
             }
         }
 
-        // Divider between the two halves of the page
-        item {
-            HorizontalDivider(
-                modifier = Modifier.padding(top = 26.dp, bottom = 24.dp),
-                thickness = 1.dp,
-                color = DividerColor
-            )
-        }
-
         // Restore section
         item {
+            Spacer(modifier = Modifier.height(30.dp))
             SectionHeading(
-                icon = Icons.Outlined.UploadFile,
-                title = "Restore From Backup",
-                subtitle = "Bring back an archive exported from this app. Notes, tags and tasks come back exactly as they were."
+                icon = Icons.Outlined.Download,
+                title = "Restore from Backup",
+                subtitle = "Bring back your archive"
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .dashedRoundedBorder(
-                        color = CharcoalTertiary.copy(alpha = 0.55f),
-                        cornerRadius = 16.dp
+                        color = CharcoalTertiary.copy(alpha = 0.5f),
+                        cornerRadius = 18.dp
                     )
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .clickable(enabled = !isParsing && !isRestoring) {
                         filePicker.launch(arrayOf("*/*"))
                     }
-                    .padding(vertical = 26.dp)
+                    .padding(vertical = 30.dp)
                     .testTag("choose_backup_file"),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -382,19 +376,12 @@ fun DataScreen(
                     imageVector = Icons.Outlined.UploadFile,
                     contentDescription = null,
                     tint = CharcoalSecondary,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(30.dp)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = if (isParsing) "Reading file..." else "Choose backup file",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = CharcoalPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = ".zip  ·  .md  ·  .txt",
-                    fontSize = 12.sp,
+                    text = if (isParsing) "Reading file..." else "Tap to select a file or drop it here",
+                    fontSize = 14.sp,
                     color = CharcoalSecondary
                 )
             }
@@ -499,8 +486,18 @@ fun DataScreen(
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun StatColumn(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.padding(horizontal = 4.dp)) {
+private fun StatColumn(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        icon()
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = value,
             fontSize = 26.sp,
@@ -508,13 +505,11 @@ private fun StatColumn(label: String, value: String, modifier: Modifier = Modifi
             color = CharcoalPrimary,
             letterSpacing = (-0.4).sp
         )
-        Spacer(modifier = Modifier.height(5.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = label.uppercase(),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            color = CharcoalSecondary,
-            letterSpacing = 0.7.sp
+            text = label,
+            fontSize = 13.sp,
+            color = CharcoalSecondary
         )
     }
 }
@@ -523,11 +518,70 @@ private fun StatColumn(label: String, value: String, modifier: Modifier = Modifi
 private fun StatDivider() {
     Box(
         modifier = Modifier
-            .padding(top = 2.dp)
+            .padding(top = 6.dp)
             .width(1.dp)
-            .height(38.dp)
-            .background(Color(0xFFE0DBD2))
+            .height(72.dp)
+            .background(Color(0xFFE6E0D6))
     )
+}
+
+/** Three ascending bars next to the page title. */
+@Composable
+private fun TrendGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val barWidth = size.width * 0.2f
+        val gap = size.width * 0.2f
+        val fractions = floatArrayOf(0.42f, 0.68f, 1f)
+        fractions.forEachIndexed { index, fraction ->
+            val left = index * (barWidth + gap)
+            val barHeight = size.height * fraction
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(left, size.height - barHeight),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+        }
+    }
+}
+
+/**
+ * Tag outline rotated like the reference art: squared top-right corner, pointed
+ * bottom-left tip and a solid dot inside. Drawn as vectors so it stays crisp.
+ */
+@Composable
+private fun TagGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val unit = size.minDimension / 24f
+        rotate(degrees = -45f) {
+            val outline = Path().apply {
+                moveTo(3.6f * unit, 12f * unit)
+                lineTo(8.3f * unit, 5.7f * unit)
+                quadraticBezierTo(8.9f * unit, 4.8f * unit, 10f * unit, 4.8f * unit)
+                lineTo(18.4f * unit, 4.8f * unit)
+                quadraticBezierTo(20.4f * unit, 4.8f * unit, 20.4f * unit, 6.8f * unit)
+                lineTo(20.4f * unit, 17.2f * unit)
+                quadraticBezierTo(20.4f * unit, 19.2f * unit, 18.4f * unit, 19.2f * unit)
+                lineTo(10f * unit, 19.2f * unit)
+                quadraticBezierTo(8.9f * unit, 19.2f * unit, 8.3f * unit, 18.3f * unit)
+                close()
+            }
+            drawPath(
+                path = outline,
+                color = color,
+                style = Stroke(
+                    width = 1.9f * unit,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+            drawCircle(
+                color = color,
+                radius = 1.75f * unit,
+                center = Offset(16.3f * unit, 8.4f * unit)
+            )
+        }
+    }
 }
 
 @Composable
@@ -561,53 +615,94 @@ private fun SectionHeading(icon: ImageVector, title: String, subtitle: String) {
 }
 
 @Composable
-private fun FormatPill(
-    title: String,
-    isSelected: Boolean,
+private fun FormatDropdown(
+    format: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val label = if (format == "md") "Markdown (.md)" else "Plain Text (.txt)"
+
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color(0xFFFBF7F0))
+                .border(1.dp, Color(0xFFEEE7DC), RoundedCornerShape(26.dp))
+                .clickable { expanded = true }
+                .padding(horizontal = 12.dp)
+                .testTag("export_format_dropdown"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Description,
+                contentDescription = null,
+                tint = CharcoalPrimary,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(modifier = Modifier.width(7.dp))
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                color = CharcoalPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = "Choose export format",
+                tint = CharcoalSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            listOf("txt" to "Plain Text (.txt)", "md" to "Markdown (.md)").forEach { (value, text) ->
+                DropdownMenuItem(
+                    text = { Text(text = text, fontSize = 14.sp, color = CharcoalPrimary) },
+                    onClick = {
+                        onSelect(value)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExportArchiveButton(
+    enabled: Boolean,
+    isExporting: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val selectedFill = Color(0xFFF2E9E1) // pale cocoa instead of the heavy solid brown
-
     Row(
         modifier = modifier
-            .height(46.dp)
-            .clip(RoundedCornerShape(23.dp))
-            .background(if (isSelected) selectedFill else Color(0xFFFBF9F5))
-            .border(
-                width = 1.dp,
-                color = if (isSelected) CocoaBrown.copy(alpha = 0.35f) else Color(0xFFEDE8E1),
-                shape = RoundedCornerShape(23.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp),
+            .height(52.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(if (enabled) Color(0xFFF7E3C6) else Color(0xFFF3EDE3))
+            .clickable(enabled = enabled, onClick = onClick)
+            .testTag("export_zip_button"),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = Icons.Outlined.Description,
+            imageVector = Icons.Outlined.Download,
             contentDescription = null,
-            tint = if (isSelected) CocoaBrown else CharcoalSecondary,
-            modifier = Modifier.size(16.dp)
+            tint = if (enabled) CharcoalPrimary else CharcoalTertiary,
+            modifier = Modifier.size(18.dp)
         )
-        Spacer(modifier = Modifier.width(5.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = title,
-            fontSize = 12.sp,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isSelected) CocoaBrown else CharcoalPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
+            text = if (isExporting) "Generating..." else "Export ZIP",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (enabled) CharcoalPrimary else CharcoalTertiary
         )
-        if (isSelected) {
-            Spacer(modifier = Modifier.width(3.dp))
-            Icon(
-                imageVector = Icons.Filled.Check,
-                contentDescription = null,
-                tint = CocoaBrown,
-                modifier = Modifier.size(14.dp)
-            )
-        }
     }
 }
 
