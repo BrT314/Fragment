@@ -119,6 +119,8 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val tags by viewModel.tags.collectAsStateWithLifecycle()
+    val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val activeProjectId by viewModel.activeProjectId.collectAsStateWithLifecycle()
     val crossRefs by viewModel.noteCrossRefs.collectAsStateWithLifecycle()
     val noteEditorState by viewModel.noteEditorState.collectAsStateWithLifecycle()
     val taskEditorState by viewModel.taskEditorState.collectAsStateWithLifecycle()
@@ -202,6 +204,7 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                             notes = notes,
                             tags = tags,
                             tasks = tasks,
+                            projects = projects,
                             noteTagsMap = noteTagsMap,
                             onRestoreBackup = { payload, onFinished ->
                                 viewModel.restoreBackup(payload, onFinished)
@@ -214,6 +217,13 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                             onTaskClick = { viewModel.openEditTask(it) },
                             onToggleComplete = { viewModel.toggleTaskComplete(it) },
                             onReorderTasks = { viewModel.reorderTasks(it) },
+                            projects = projects,
+                            activeProjectId = activeProjectId,
+                            onOpenProject = { viewModel.openProject(it) },
+                            onCreateProject = { viewModel.createProject(it) },
+                            onRenameProject = { projectId, name -> viewModel.renameProject(projectId, name) },
+                            onDeleteProject = { project, deleteTasks -> viewModel.deleteProject(project, deleteTasks) },
+                            onToggleProjectComplete = { viewModel.toggleProjectComplete(it) },
                             reminderHealth = reminderHealth,
                             nextReminderAt = nextReminderAt
                         )

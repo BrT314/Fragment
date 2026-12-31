@@ -39,4 +39,10 @@ interface TaskDao {
 
     @Query("DELETE FROM tasks")
     suspend fun deleteAllTasks()
+
+    @Query("DELETE FROM tasks WHERE projectId = :projectId")
+    suspend fun deleteTasksInProject(projectId: Long)
+
+    @Query("UPDATE tasks SET projectId = NULL WHERE projectId = :projectId")
+    suspend fun detachTasksFromProject(projectId: Long)
 }

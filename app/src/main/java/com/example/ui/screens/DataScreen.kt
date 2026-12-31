@@ -84,6 +84,7 @@ import androidx.compose.ui.window.Dialog
 import com.example.data.BackupArchive
 import com.example.data.BackupPayload
 import com.example.data.Note
+import com.example.data.Project
 import com.example.data.Tag
 import com.example.data.Task
 import com.example.ui.theme.AmberAccent
@@ -111,6 +112,7 @@ fun DataScreen(
     tags: List<Tag>,
     tasks: List<Task>,
     onRestoreBackup: (BackupPayload, (Boolean) -> Unit) -> Unit,
+    projects: List<Project> = emptyList(),
     noteTagsMap: Map<Long, List<Tag>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
@@ -197,6 +199,7 @@ fun DataScreen(
                 notes = notes,
                 tags = tags,
                 tasks = tasks,
+                projects = projects,
                 noteTagsMap = noteTagsMap,
                 format = exportFormat,
                 zipName = sanitizeZipName(exportFileName, defaultZipName)
@@ -1008,6 +1011,7 @@ private suspend fun exportArchive(
     notes: List<Note>,
     tags: List<Tag>,
     tasks: List<Task>,
+    projects: List<Project>,
     noteTagsMap: Map<Long, List<Tag>>,
     format: String,
     zipName: String
@@ -1048,7 +1052,7 @@ private suspend fun exportArchive(
             // The manifest is what makes a restore lossless: it carries ids,
             // pinned state, ordering and the task list, none of which survive in
             // the per-note documents alone.
-            val manifest = BackupArchive.buildManifest(notes, noteTagsMap, tags, tasks)
+            val manifest = BackupArchive.buildManifest(notes, noteTagsMap, tags, tasks, projects)
             zos.putNextEntry(ZipEntry(BackupArchive.MANIFEST_FILE))
             zos.write(manifest.toByteArray(Charsets.UTF_8))
             zos.closeEntry()

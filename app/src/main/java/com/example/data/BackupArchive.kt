@@ -26,7 +26,8 @@ data class BackupPayload(
     val tags: List<Tag>,
     val tasks: List<Task>?,
     val replaceAll: Boolean,
-    val sourceName: String
+    val sourceName: String,
+    val projects: List<Project> = emptyList()
 ) {
     val noteCount: Int get() = notes.size
     val tagCount: Int get() = tags.size
@@ -52,7 +53,8 @@ object BackupArchive {
         notes: List<Note>,
         noteTags: Map<Long, List<Tag>>,
         tags: List<Tag>,
-        tasks: List<Task>
+        tasks: List<Task>,
+        projects: List<Project> = emptyList()
     ): String {
         val root = JSONObject()
         root.put("app", "Fragment")
@@ -102,6 +104,7 @@ object BackupArchive {
             item.put("createdAt", task.createdAt)
             item.put("completedAt", task.completedAt ?: JSONObject.NULL)
             item.put("orderIndex", task.orderIndex)
+            item.put("projectId", task.projectId ?: JSONObject.NULL)
 
             val occurrences = JSONArray()
             task.occurrences.forEach { occurrence ->
@@ -115,6 +118,19 @@ object BackupArchive {
             tasksJson.put(item)
         }
         root.put("tasks", tasksJson)
+
+        val projectsJson = JSONArray()
+        projects.forEach { project ->
+            val item = JSONObject()
+            item.put("id", project.id)
+            item.put("name", project.name)
+            item.put("isCompleted", project.isCompleted)
+            item.put("completedAt", project.completedAt ?: JSONObject.NULL)
+            item.put("createdAt", project.createdAt)
+            item.put("orderIndex", project.orderIndex)
+            projectsJson.put(item)
+        }
+        root.put("projects", projectsJson)
 
         return root.toString(2)
     }
@@ -270,17 +286,37 @@ object BackupArchive {
                     notes = if (item.isNull("notes")) null else item.optString("notes", "").ifBlank { null },
                     createdAt = item.optLong("createdAt", System.currentTimeMillis()),
                     completedAt = if (item.isNull("completedAt")) null else item.optLong("completedAt", 0L),
-                    orderIndex = item.optInt("orderIndex", 0)
+                    orderIndex = item.optInt("orderIndex", 0),
+                    projectId = if (item.isNull("projectId")) null else item.optLong("projectId", 0L).takeIf { it != 0L }
                 )
             }
             list
         }
 
-        if (notes.isEmpty() && tags.isEmpty() && tasks.isNullOrEmpty()) return null
+        val projects = mutableListOf<Project>()
+        root.optJSONArray("projects")?.let { array ->
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val name = item.optString("name", "").trim()
+                if (name.isNotEmpty()) {
+                    projects += Project(
+                        id = item.optLong("id", 0L),
+                        name = name,
+                        isCompleted = item.optBoolean("isCompleted", false),
+                        completedAt = if (item.isNull("completedAt")) null else item.optLong("completedAt", 0L),
+                        createdAt = item.optLong("createdAt", System.currentTimeMillis()),
+                        orderIndex = item.optInt("orderIndex", 0)
+                    )
+                }
+            }
+        }
+
+        if (notes.isEmpty() && tags.isEmpty() && tasks.isNullOrEmpty() && projects.isEmpty()) return null
         BackupPayload(
             notes = notes,
             tags = tags,
             tasks = tasks,
+            projects = projects,
             replaceAll = true,
             sourceName = sourceName
         )

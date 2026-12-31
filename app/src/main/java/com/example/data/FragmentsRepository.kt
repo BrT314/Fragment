@@ -5,12 +5,14 @@ import kotlinx.coroutines.flow.Flow
 class FragmentsRepository(
     private val noteDao: NoteDao,
     private val taskDao: TaskDao,
-    private val tagDao: TagDao
+    private val tagDao: TagDao,
+    private val projectDao: ProjectDao
 ) {
     val allNotes: Flow<List<Note>> = noteDao.getAllNotes()
     val allTasks: Flow<List<Task>> = taskDao.getAllTasks()
     val allTags: Flow<List<Tag>> = tagDao.getAllTags()
     val allCrossRefs: Flow<List<NoteTagCrossRef>> = tagDao.getAllCrossRefs()
+    val allProjects: Flow<List<Project>> = projectDao.getAllProjects()
 
     suspend fun getAllNotesList(): List<Note> = noteDao.getAllNotesList()
 
@@ -123,8 +125,7 @@ class FragmentsRepository(
 
     suspend fun insertTask(task: Task): Long = taskDao.insertTask(task)
     suspend fun updateTask(task: Task) = taskDao.updateTask(task)
-    suspend fun updateTasks(tasks: List<Task>) = taskDao.updateTasks(tasks)
-    suspend fun updateTasksOrder(orderedTasks: List<Task>) {
+    suspend fun updateTasks(tasks: List<Task>) = taskDao.updateTasks(tasks)    suspend fun updateTasksOrder(orderedTasks: List<Task>) {
         val updated = orderedTasks.mapIndexed { index, task ->
             task.copy(orderIndex = index)
         }
@@ -139,6 +140,69 @@ class FragmentsRepository(
             task.copy(isCompleted = true, completedAt = now)
         }
         taskDao.updateTask(updated)
+    }
+
+    // Project Operations
+    suspend fun getAllProjectsList(): List<Project> = projectDao.getAllProjectsList()
+
+    /**
+     * Creates a project with a unique (case-insensitive) name, mirroring how
+     * tags are created. Blank names never create anything.
+     */
+    suspend fun getOrCreateProject(name: String): Project {
+        val trimmed = name.trim()
+        val existing = projectDao.getProjectByNameIgnoreCase(trimmed)
+        if (existing != null) return existing
+        val nextOrder = (projectDao.getAllProjectsList().maxOfOrNull { it.orderIndex } ?: -1) + 1
+        val newProject = Project(name = trimmed, createdAt = System.currentTimeMillis(), orderIndex = nextOrder)
+        val generatedId = projectDao.insertProject(newProject)
+        return if (generatedId > 0) {
+            newProject.copy(id = generatedId)
+        } else {
+            // Already exists due to race or unique constraint
+            projectDao.getProjectByNameIgnoreCase(trimmed) ?: newProject
+        }
+    }
+
+    /**
+     * Renames a project in place. Tasks reference projects by id, so every
+     * chip, the project view and the manage sheet refresh from the projects
+     * flow without touching the tasks themselves.
+     */
+    suspend fun renameProject(projectId: Long, newName: String): ProjectRenameResult {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return ProjectRenameResult.Unchanged
+        val allProjects = projectDao.getAllProjectsList()
+        val current = allProjects.firstOrNull { it.id == projectId } ?: return ProjectRenameResult.Missing
+        if (current.name == trimmed) return ProjectRenameResult.Unchanged
+        if (allProjects.any { it.id != projectId && it.name.equals(trimmed, ignoreCase = true) }) {
+            return ProjectRenameResult.Duplicate
+        }
+        projectDao.updateProjects(listOf(current.copy(name = trimmed)))
+        return ProjectRenameResult.Renamed
+    }
+
+    /**
+     * Deletes a project. With [deleteTasks] the project's tasks are removed
+     * with it; otherwise they are detached back to the main Tasks list with
+     * their ids and order preserved.
+     */
+    suspend fun deleteProject(project: Project, deleteTasks: Boolean) {
+        if (deleteTasks) {
+            taskDao.deleteTasksInProject(project.id)
+        } else {
+            taskDao.detachTasksFromProject(project.id)
+        }
+        projectDao.deleteProject(project)
+    }
+
+    /** Marks a whole project complete (or reopens it). Tasks are left untouched. */
+    suspend fun setProjectCompleted(project: Project, completed: Boolean) {
+        val updated = project.copy(
+            isCompleted = completed,
+            completedAt = if (completed) System.currentTimeMillis() else null
+        )
+        projectDao.updateProjects(listOf(updated))
     }
 
     /**
@@ -165,6 +229,7 @@ class FragmentsRepository(
         if (payload.tasks != null) {
             taskDao.deleteAllTasks()
         }
+        projectDao.deleteAllProjects()
 
         // Tags keep their original ids so note/tag links stay intact.
         val tagIdsByName = mutableMapOf<String, Long>()
@@ -193,9 +258,22 @@ class FragmentsRepository(
             setNoteTags(noteId, ids)
         }
 
-        payload.tasks?.forEach { task -> taskDao.insertTask(task) }
+        // Projects keep their original ids so task/project links stay intact.
+        val restoredProjectIds = mutableSetOf<Long>()
+        payload.projects.forEach { project -> projectDao.insertProject(project) }
+        projectDao.getAllProjectsList().forEach { restoredProjectIds.add(it.id) }
+
+        payload.tasks?.forEach { task ->
+            // A task pointing at a project the file does not carry lands on the
+            // main list instead of vanishing into a dangling reference.
+            val safeProjectId = task.projectId?.takeIf { it in restoredProjectIds }
+            taskDao.insertTask(task.copy(projectId = safeProjectId))
+        }
     }
 }
 
 /** Outcome of [FragmentsRepository.renameTag]. */
 enum class TagRenameResult { Renamed, Unchanged, Duplicate, Missing }
+
+/** Outcome of [FragmentsRepository.renameProject]. */
+enum class ProjectRenameResult { Renamed, Unchanged, Duplicate, Missing }

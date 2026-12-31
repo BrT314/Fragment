@@ -3,9 +3,11 @@ package com.example.ui.screens
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,15 +23,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Attachment
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -52,13 +59,18 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.Project
 import com.example.data.Task
+import com.example.ui.components.ProjectManageSheet
 import com.example.ui.components.ReminderHealthBanner
 import com.example.ui.components.ReminderHealthDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.AmberAccentDark
 import com.example.ui.theme.AmberAccentLight
@@ -75,21 +87,54 @@ import com.example.util.ReminderHealth
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TasksScreen(
     tasks: List<Task>,
     onTaskClick: (Task) -> Unit,
     onToggleComplete: (Task) -> Unit,
     onReorderTasks: (List<Task>) -> Unit = {},
+    projects: List<Project> = emptyList(),
+    activeProjectId: Long? = null,
+    onOpenProject: (Long?) -> Unit = {},
+    onCreateProject: (String) -> Unit = {},
+    onRenameProject: (Long, String) -> Unit = { _, _ -> },
+    onDeleteProject: (Project, Boolean) -> Unit = { _, _ -> },
+    onToggleProjectComplete: (Project) -> Unit = {},
     reminderHealth: ReminderHealth? = null,
     nextReminderAt: Long? = null,
     modifier: Modifier = Modifier
-) {
-    val pendingTasks = remember(tasks) { tasks.filter { !it.isCompleted } }
-    val completedTasks = remember(tasks) { tasks.filter { it.isCompleted } }
-    var localPendingTasks by remember { mutableStateOf(pendingTasks) }
+ ) {
+    val activeProject = remember(projects, activeProjectId) {
+        projects.firstOrNull { it.id == activeProjectId }
+    }
+    val inProjectView = activeProject != null
+
+    // Tasks of the current scope: the active project's tasks, or (on the main
+    // list) every task that belongs to no project. Project tasks never leak
+    // into the main pending/completed sections.
+    val scopeTasks = remember(tasks, activeProjectId) {
+        if (activeProjectId != null) {
+            tasks.filter { it.projectId == activeProjectId }
+        } else {
+            tasks.filter { it.projectId == null }
+        }
+    }
+    val scopePending = remember(scopeTasks) { scopeTasks.filter { !it.isCompleted } }
+    val scopeCompleted = remember(scopeTasks) { scopeTasks.filter { it.isCompleted } }
+    val projectPendingCount = remember(tasks) { tasks.count { !it.isCompleted && it.projectId != null } }
+
+    var localPendingTasks by remember { mutableStateOf(scopePending) }
     var isCompletedSectionExpanded by remember { mutableStateOf(true) }
     var showReminderHealthDialog by remember { mutableStateOf(false) }
+    var showProjectSheet by remember { mutableStateOf(false) }
+    var showProjectMenu by remember { mutableStateOf(false) }
+    var showRenameProjectDialog by remember { mutableStateOf(false) }
+    var renameProjectText by remember { mutableStateOf("") }
+    var showDeleteProjectStep1 by remember { mutableStateOf(false) }
+    var showDeleteProjectStep2 by remember { mutableStateOf(false) }
+    var showCompleteProjectDialog by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
 
     val lazyListState = rememberLazyListState()
 
@@ -103,9 +148,9 @@ fun TasksScreen(
         }
     }
 
-    LaunchedEffect(pendingTasks) {
+    LaunchedEffect(scopePending) {
         if (!reorderableLazyListState.isAnyItemDragging) {
-            localPendingTasks = pendingTasks
+            localPendingTasks = scopePending
         }
     }
 
@@ -126,46 +171,154 @@ fun TasksScreen(
             // Header
             item(key = "tasks_header") {
                 Column(modifier = Modifier.padding(bottom = 12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Tasks",
-                            fontSize = 34.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CharcoalPrimary,
-                            letterSpacing = (-0.6).sp,
-                            modifier = Modifier.testTag("tasks_page_title")
-                        )
-
-                        // Everything that decides whether a reminder actually arrives
-                        // lives behind this bell: notifications, exact alarms, battery
-                        // exemption, the ROM autostart switch and a live test.
-                        IconButton(
-                            onClick = { showReminderHealthDialog = true },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .testTag("tasks_reminder_settings_button")
+                    if (activeProject == null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "Reminder settings",
-                                tint = CharcoalSecondary,
-                                modifier = Modifier.size(22.dp)
+                            Text(
+                                text = "Tasks",
+                                fontSize = 34.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CharcoalPrimary,
+                                letterSpacing = (-0.6).sp,
+                                modifier = Modifier
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            showProjectSheet = true
+                                        }
+                                    )
+                                    .testTag("tasks_page_title")
                             )
+
+                            // Everything that decides whether a reminder actually arrives
+                            // lives behind this bell: notifications, exact alarms, battery
+                            // exemption, the ROM autostart switch and a live test.
+                            IconButton(
+                                onClick = { showReminderHealthDialog = true },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .testTag("tasks_reminder_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Notifications,
+                                    contentDescription = "Reminder settings",
+                                    tint = CharcoalSecondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        val project = activeProject
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = { onOpenProject(null) },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("project_back_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back to all tasks",
+                                        tint = CharcoalPrimary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+
+                                Text(
+                                    text = project.name,
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (project.isCompleted) CompletedMuted else CharcoalPrimary,
+                                    letterSpacing = (-0.5).sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textDecoration = if (project.isCompleted) TextDecoration.LineThrough else null,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("project_title")
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { showProjectMenu = true },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .testTag("project_menu_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "Project options",
+                                    tint = CharcoalSecondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showProjectMenu,
+                                onDismissRequest = { showProjectMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (project.isCompleted) "Reopen project" else "Mark project complete",
+                                            fontSize = 14.sp
+                                        )
+                                    },
+                                    onClick = {
+                                        showProjectMenu = false
+                                        if (!project.isCompleted && scopePending.isNotEmpty()) {
+                                            showCompleteProjectDialog = true
+                                        } else {
+                                            onToggleProjectComplete(project)
+                                        }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(text = "Rename project", fontSize = 14.sp) },
+                                    onClick = {
+                                        showProjectMenu = false
+                                        renameProjectText = project.name
+                                        showRenameProjectDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(text = "Delete project", fontSize = 14.sp) },
+                                    onClick = {
+                                        showProjectMenu = false
+                                        showDeleteProjectStep1 = true
+                                    }
+                                )
+                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = when {
-                            pendingTasks.isEmpty() && completedTasks.isEmpty() -> "All clear"
-                            pendingTasks.isEmpty() -> "All tasks completed"
-                            pendingTasks.size == 1 -> "1 task pending"
-                            else -> "${pendingTasks.size} tasks pending"
+                        text = if (inProjectView) {
+                            val total = scopeTasks.size
+                            if (total == 0) "No tasks yet" else "${scopeCompleted.size}/$total completed"
+                        } else {
+                            when {
+                                scopePending.isNotEmpty() ->
+                                    if (scopePending.size == 1) "1 task pending" else "${scopePending.size} tasks pending"
+                                projectPendingCount > 0 ->
+                                    if (projectPendingCount == 1) "1 task pending in projects" else "$projectPendingCount tasks pending in projects"
+                                scopeCompleted.isEmpty() -> "All clear"
+                                else -> "All tasks completed"
+                            }
                         },
                         fontSize = 14.sp,
                         color = CharcoalSecondary,
@@ -174,9 +327,81 @@ fun TasksScreen(
                 }
             }
 
+            // Project chips (main list only): tap to enter a project; long-press
+            // the Tasks title above to open the manage sheet.
+            if (activeProject == null && projects.isNotEmpty()) {
+                item(key = "tasks_projects") {
+                    var completedProjectsExpanded by remember { mutableStateOf(false) }
+                    val ongoingProjects = projects.filter { !it.isCompleted }
+                    val completedProjects = projects.filter { it.isCompleted }
+                    val pendingByProject = remember(tasks) {
+                        tasks.filter { !it.isCompleted }.groupBy { it.projectId }
+                    }
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .padding(bottom = 2.dp)
+                            .testTag("projects_chip_row")
+                    ) {
+                        items(ongoingProjects, key = { it.id }) { project ->
+                            ProjectChip(
+                                project = project,
+                                pendingCount = pendingByProject[project.id]?.size ?: 0,
+                                isCompleted = false,
+                                onClick = { onOpenProject(project.id) }
+                            )
+                        }
+
+                        if (completedProjects.isNotEmpty()) {
+                            item(key = "projects_completed_toggle") {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (completedProjectsExpanded) CompletedBg else CardWhite,
+                                    border = BorderStroke(1.dp, DividerColor)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable { completedProjectsExpanded = !completedProjectsExpanded }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Completed ${completedProjects.size}",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = CompletedMuted
+                                        )
+                                        Icon(
+                                            imageVector = if (completedProjectsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                            contentDescription = if (completedProjectsExpanded) "Collapse completed projects" else "Expand completed projects",
+                                            tint = CompletedMuted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (completedProjectsExpanded) {
+                                items(completedProjects, key = { it.id }) { project ->
+                                    ProjectChip(
+                                        project = project,
+                                        pendingCount = pendingByProject[project.id]?.size ?: 0,
+                                        isCompleted = true,
+                                        onClick = { onOpenProject(project.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Reminder reliability warning (only rendered when the caller supplies diagnostics)
             val health = reminderHealth
-            if (health != null && health.needsAttention) {
+            if (activeProject == null && health != null && health.needsAttention) {
                 item(key = "tasks_reminder_health") {
                     ReminderHealthBanner(
                         health = health,
@@ -187,9 +412,13 @@ fun TasksScreen(
             }
 
             // Empty state
-            if (tasks.isEmpty()) {
+            if (scopeTasks.isEmpty()) {
                 item(key = "tasks_empty") {
-                    EmptyTasksView()
+                    if (inProjectView) {
+                        EmptyProjectView()
+                    } else {
+                        EmptyTasksView()
+                    }
                 }
             } else {
                 // Pending Tasks (Reorderable)
@@ -316,7 +545,7 @@ fun TasksScreen(
                 }
 
                 // Completed section
-                if (completedTasks.isNotEmpty()) {
+                if (scopeCompleted.isNotEmpty()) {
                     item(key = "tasks_completed_header") {
                         Row(
                             modifier = Modifier
@@ -327,7 +556,7 @@ fun TasksScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Completed (${completedTasks.size})",
+                                text = "Completed (${scopeCompleted.size})",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = CharcoalSecondary,
@@ -344,7 +573,7 @@ fun TasksScreen(
                     }
 
                     if (isCompletedSectionExpanded) {
-                        items(completedTasks, key = { "task_done_${it.id}" }) { task ->
+                        items(scopeCompleted, key = { "task_done_${it.id}" }) { task ->
                             CompletedTaskCard(
                                 task = task,
                                 onClick = { onTaskClick(task) },
@@ -363,6 +592,214 @@ fun TasksScreen(
                 onDismiss = { showReminderHealthDialog = false }
             )
         }
+
+        // Project management sheet, opened by long-pressing the Tasks title.
+        ProjectManageSheet(
+            isOpen = showProjectSheet,
+            projects = projects,
+            tasks = tasks,
+            onDismiss = { showProjectSheet = false },
+            onCreateProject = onCreateProject,
+            onRenameProject = onRenameProject,
+            onDeleteProject = onDeleteProject,
+            onToggleProjectComplete = onToggleProjectComplete,
+            onOpenProject = { projectId ->
+                showProjectSheet = false
+                onOpenProject(projectId)
+            }
+        )
+
+        // Project-view dialogs (rename / mark complete / delete).
+        activeProject?.let { project ->
+            if (showRenameProjectDialog) {
+                AlertDialog(
+                    onDismissRequest = { showRenameProjectDialog = false },
+                    title = { Text(text = "Rename project", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+                    text = {
+                        OutlinedTextField(
+                            value = renameProjectText,
+                            onValueChange = { renameProjectText = it },
+                            placeholder = { Text(text = "Project name", fontSize = 14.sp, color = CharcoalTertiary) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("project_rename_input")
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = renameProjectText.isNotBlank(),
+                            onClick = {
+                                onRenameProject(project.id, renameProjectText)
+                                showRenameProjectDialog = false
+                            }
+                        ) {
+                            Text(text = "Rename", color = AmberAccent)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showRenameProjectDialog = false }) {
+                            Text(text = "Cancel", color = CharcoalSecondary)
+                        }
+                    }
+                )
+            }
+
+            if (showCompleteProjectDialog) {
+                AlertDialog(
+                    onDismissRequest = { showCompleteProjectDialog = false },
+                    title = { Text(text = "Mark \"${project.name}\" complete?", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+                    text = {
+                        Text(
+                            text = "${scopePending.size} task(s) in this project are still pending. They will stay unfinished.",
+                            fontSize = 14.sp
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            onToggleProjectComplete(project)
+                            showCompleteProjectDialog = false
+                        }) {
+                            Text(text = "Mark complete", color = AmberAccent)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showCompleteProjectDialog = false }) {
+                            Text(text = "Cancel", color = CharcoalSecondary)
+                        }
+                    }
+                )
+            }
+
+            if (showDeleteProjectStep1) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteProjectStep1 = false },
+                    title = { Text(text = "Delete project?", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+                    text = {
+                        Text(
+                            text = "This removes \"${project.name}\" from the Tasks page.",
+                            fontSize = 14.sp
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showDeleteProjectStep1 = false
+                            showDeleteProjectStep2 = true
+                        }) {
+                            Text(text = "Continue", color = AmberAccent)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteProjectStep1 = false }) {
+                            Text(text = "Cancel", color = CharcoalSecondary)
+                        }
+                    }
+                )
+            }
+
+            if (showDeleteProjectStep2) {
+                val taskCount = tasks.count { it.projectId == project.id }
+                AlertDialog(
+                    onDismissRequest = { showDeleteProjectStep2 = false },
+                    title = { Text(text = "Delete \"${project.name}\"?", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+                    text = {
+                        Text(
+                            text = if (taskCount == 0) {
+                                "This project has no tasks."
+                            } else {
+                                "$taskCount task(s) belong to this project. What should happen to them?"
+                            },
+                            fontSize = 14.sp
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            onDeleteProject(project, true)
+                            showDeleteProjectStep2 = false
+                        }) {
+                            Text(text = "Delete tasks", color = AmberAccent)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            onDeleteProject(project, false)
+                            showDeleteProjectStep2 = false
+                        }) {
+                            Text(text = "Keep tasks", color = CharcoalSecondary)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectChip(
+    project: Project,
+    pendingCount: Int,
+    isCompleted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (isCompleted) CompletedBg else CardWhite,
+        border = BorderStroke(1.dp, if (isCompleted) DividerColor else CardBorder),
+        modifier = modifier.testTag("project_chip_${project.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = project.name,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (isCompleted) CompletedMuted else CharcoalPrimary,
+                textDecoration = if (isCompleted) TextDecoration.LineThrough else null,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (!isCompleted) {
+                Text(
+                    text = pendingCount.toString(),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (pendingCount > 0) AmberAccentDark else CharcoalTertiary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyProjectView() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 60.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "No tasks in this project yet",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            color = CharcoalSecondary
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = "Tasks you create here stay inside this project",
+            fontSize = 13.sp,
+            color = CharcoalTertiary
+        )
     }
 }
 

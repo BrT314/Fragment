@@ -9,6 +9,8 @@ import com.example.data.BackupPayload
 import com.example.data.FragmentsRepository
 import com.example.data.Note
 import com.example.data.NoteTagCrossRef
+import com.example.data.Project
+import com.example.data.ProjectRenameResult
 import com.example.data.ReminderOccurrence
 import com.example.data.Tag
 import com.example.data.Task
@@ -38,7 +40,9 @@ data class NoteEditorState(
 
 data class TaskEditorState(
     val isOpen: Boolean = false,
-    val task: Task? = null
+    val task: Task? = null,
+    /** Set when the editor was opened from inside a project view. */
+    val projectId: Long? = null
 )
 
 class FragmentsViewModel(application: Application) : AndroidViewModel(application) {
@@ -49,6 +53,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
     val tasks: StateFlow<List<Task>>
     val tags: StateFlow<List<Tag>>
     val noteCrossRefs: StateFlow<List<NoteTagCrossRef>>
+    val projects: StateFlow<List<Project>>
 
     private val _currentTab = MutableStateFlow(ScreenTab.NOTES)
     val currentTab: StateFlow<ScreenTab> = _currentTab.asStateFlow()
@@ -63,6 +68,18 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         _activeTagFilter.value = tagId
     }
 
+    /**
+     * Project the Tasks list is currently showing (null for the main list).
+     * A task created from inside a project view belongs to that project, and
+     * its completed tasks stay inside the project instead of the main list.
+     */
+    private val _activeProjectId = MutableStateFlow<Long?>(null)
+    val activeProjectId: StateFlow<Long?> = _activeProjectId.asStateFlow()
+
+    fun openProject(projectId: Long?) {
+        _activeProjectId.value = projectId
+    }
+
     private val _noteEditorState = MutableStateFlow(NoteEditorState())
     val noteEditorState: StateFlow<NoteEditorState> = _noteEditorState.asStateFlow()
 
@@ -71,7 +88,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         val db = AppDatabase.getDatabase(application)
-        repository = FragmentsRepository(db.noteDao(), db.taskDao(), db.tagDao())
+        repository = FragmentsRepository(db.noteDao(), db.taskDao(), db.tagDao(), db.projectDao())
 
         notes = repository.allNotes.stateIn(
             scope = viewModelScope,
@@ -92,6 +109,12 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         )
 
         noteCrossRefs = repository.allCrossRefs.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+        projects = repository.allProjects.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
@@ -167,7 +190,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         when (_currentTab.value) {
             ScreenTab.NOTES -> openCreateNote()
             ScreenTab.DATA -> Unit
-            ScreenTab.TASKS -> openCreateTask()
+            ScreenTab.TASKS -> openCreateTask(_activeProjectId.value)
         }
     }
 
@@ -460,8 +483,8 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     // Tasks Actions
-    fun openCreateTask() {
-        _taskEditorState.value = TaskEditorState(isOpen = true, task = null)
+    fun openCreateTask(projectId: Long? = _activeProjectId.value) {
+        _taskEditorState.value = TaskEditorState(isOpen = true, task = null, projectId = projectId)
     }
 
     fun openEditTask(task: Task) {
@@ -479,7 +502,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun closeTaskEditor() {
-        _taskEditorState.value = TaskEditorState(isOpen = false, task = null)
+        _taskEditorState.value = TaskEditorState(isOpen = false, task = null, projectId = null)
     }
 
     fun saveTask(
@@ -505,8 +528,11 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
             val sortedOccurrences = occurrences.sortedBy { it.timestamp }
 
             if (currentTask == null) {
+                val targetProjectId = _taskEditorState.value.projectId
                 val currentTasks = repository.allTasks.first()
-                val pending = currentTasks.filter { !it.isCompleted }
+                // Only shift siblings inside the same bucket (main list or the
+                // same project), so project tasks keep their own order.
+                val pending = currentTasks.filter { !it.isCompleted && it.projectId == targetProjectId }
                 val newTask = Task(
                     title = trimmedTitle,
                     dueDate = formattedDue,
@@ -518,7 +544,8 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
                     isCompleted = false,
                     createdAt = System.currentTimeMillis(),
                     orderIndex = 0,
-                    attachments = attachments
+                    attachments = attachments,
+                    projectId = targetProjectId
                 )
                 val newId = repository.insertTask(newTask)
                 val taskWithId = newTask.copy(id = newId)
@@ -633,6 +660,49 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
                 ReminderScheduler.scheduleReminders(context, task.copy(isCompleted = false))
             }
             repository.toggleTaskComplete(task)
+        }
+    }
+
+    // Projects Actions
+    fun createProject(name: String) {
+        viewModelScope.launch {
+            val trimmed = name.trim()
+            if (trimmed.isEmpty()) return@launch
+            repository.getOrCreateProject(trimmed)
+        }
+    }
+
+    fun renameProject(projectId: Long, newName: String) {
+        viewModelScope.launch {
+            val result = repository.renameProject(projectId, newName)
+            if (result == ProjectRenameResult.Duplicate) {
+                Toast.makeText(
+                    getApplication<Application>().applicationContext,
+                    "A project with this name already exists",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * Deletes a project. With [deleteTasks] its tasks go with it; otherwise
+     * they are detached back to the main Tasks list. Leaving the project view
+     * if the deleted one was open, so the UI never shows a dangling project.
+     */
+    fun deleteProject(project: Project, deleteTasks: Boolean) {
+        viewModelScope.launch {
+            repository.deleteProject(project, deleteTasks)
+            if (_activeProjectId.value == project.id) {
+                _activeProjectId.value = null
+            }
+        }
+    }
+
+    /** Marks a whole project complete (or reopens it); tasks stay untouched. */
+    fun toggleProjectComplete(project: Project) {
+        viewModelScope.launch {
+            repository.setProjectCompleted(project, !project.isCompleted)
         }
     }
 }

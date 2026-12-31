@@ -45,5 +45,11 @@ data class Task(
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null,
     val orderIndex: Int = 0,
-    val attachments: List<TaskAttachment> = emptyList()
+    val attachments: List<TaskAttachment> = emptyList(),
+    /**
+     * Project this task belongs to, or null when it lives on the main Tasks
+     * list. Maintained at the application level (no foreign key), so a
+     * project can be deleted with its tasks or while detaching them.
+     */
+    val projectId: Long? = null
 )
