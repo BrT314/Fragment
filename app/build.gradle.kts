@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.fragments.kvpt"
     minSdk = 24
     targetSdk = 36
-    versionCode = 19
-    versionName = "2.3.5"
+    versionCode = 20
+    versionName = "2.3.6"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

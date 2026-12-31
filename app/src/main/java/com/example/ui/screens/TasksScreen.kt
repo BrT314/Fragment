@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Attachment
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -290,14 +291,21 @@ fun TasksScreen(
                                     }
 
                                     val formattedDue = com.example.util.DateUtils.formatCardDue(task.dueTimestamp, task.dueDate)
-                                    if (!formattedDue.isNullOrBlank()) {
+                                    if (!formattedDue.isNullOrBlank() || task.attachments.isNotEmpty()) {
                                         Spacer(modifier = Modifier.height(3.dp))
-                                        Text(
-                                            text = formattedDue,
-                                            fontSize = 12.sp,
-                                            color = AmberAccent,
-                                            fontWeight = FontWeight.Medium
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = formattedDue.orEmpty(),
+                                                fontSize = 12.sp,
+                                                color = AmberAccent,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                            TaskAttachmentBadge(task = task, isCompleted = false)
+                                        }
                                     }
                                 }
                             }
@@ -428,14 +436,21 @@ private fun CompletedTaskCard(
                 }
 
                 val formattedDue = com.example.util.DateUtils.formatCardDue(task.dueTimestamp, task.dueDate)
-                if (!formattedDue.isNullOrBlank()) {
+                if (!formattedDue.isNullOrBlank() || task.attachments.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = formattedDue,
-                        fontSize = 11.sp,
-                        color = CharcoalTertiary,
-                        fontWeight = FontWeight.Normal
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = formattedDue.orEmpty(),
+                            fontSize = 11.sp,
+                            color = CharcoalTertiary,
+                            fontWeight = FontWeight.Normal
+                        )
+                        TaskAttachmentBadge(task = task, isCompleted = true)
+                    }
                 }
             }
         }
@@ -496,6 +511,48 @@ fun TaskReminderBadge(
                     color = contentColor
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun TaskAttachmentBadge(
+    task: Task,
+    isCompleted: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val count = task.attachments.size
+    if (count == 0) return
+
+    val bgColor = if (isCompleted) CompletedBg else AmberAccentLight
+    val contentColor = if (isCompleted) CompletedMuted else AmberAccentDark
+    val borderColor = if (isCompleted) DividerColor else AmberAccent.copy(alpha = 0.35f)
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = bgColor,
+        border = BorderStroke(0.8.dp, borderColor),
+        modifier = modifier
+            .padding(start = 6.dp)
+            .testTag("task_attachment_badge_${task.id}")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Attachment,
+                contentDescription = "$count ${if (count == 1) "attachment" else "attachments"}",
+                tint = contentColor,
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = count.toString(),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor
+            )
         }
     }
 }
