@@ -125,7 +125,8 @@ class FragmentsRepository(
 
     suspend fun insertTask(task: Task): Long = taskDao.insertTask(task)
     suspend fun updateTask(task: Task) = taskDao.updateTask(task)
-    suspend fun updateTasks(tasks: List<Task>) = taskDao.updateTasks(tasks)    suspend fun updateTasksOrder(orderedTasks: List<Task>) {
+    suspend fun updateTasks(tasks: List<Task>) = taskDao.updateTasks(tasks)
+    suspend fun updateTasksOrder(orderedTasks: List<Task>) {
         val updated = orderedTasks.mapIndexed { index, task ->
             task.copy(orderIndex = index)
         }
