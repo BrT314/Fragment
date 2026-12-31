@@ -295,15 +295,17 @@ fun TasksScreen(
                                         Spacer(modifier = Modifier.height(3.dp))
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = formattedDue.orEmpty(),
-                                                fontSize = 12.sp,
-                                                color = AmberAccent,
-                                                fontWeight = FontWeight.Medium
-                                            )
+                                            if (!formattedDue.isNullOrBlank()) {
+                                                Text(
+                                                    text = formattedDue,
+                                                    fontSize = 12.sp,
+                                                    color = AmberAccent,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
                                             TaskAttachmentBadge(task = task, isCompleted = false)
                                         }
                                     }
@@ -440,15 +442,17 @@ private fun CompletedTaskCard(
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = formattedDue.orEmpty(),
-                            fontSize = 11.sp,
-                            color = CharcoalTertiary,
-                            fontWeight = FontWeight.Normal
-                        )
+                        if (!formattedDue.isNullOrBlank()) {
+                            Text(
+                                text = formattedDue,
+                                fontSize = 11.sp,
+                                color = CharcoalTertiary,
+                                fontWeight = FontWeight.Normal
+                            )
+                        }
                         TaskAttachmentBadge(task = task, isCompleted = true)
                     }
                 }
@@ -524,36 +528,28 @@ private fun TaskAttachmentBadge(
     val count = task.attachments.size
     if (count == 0) return
 
-    val bgColor = if (isCompleted) CompletedBg else AmberAccentLight
-    val contentColor = if (isCompleted) CompletedMuted else AmberAccentDark
-    val borderColor = if (isCompleted) DividerColor else AmberAccent.copy(alpha = 0.35f)
+    // No chip: just the glyph and the count in the due date's own colour, so
+    // the line reads "Oct 12 · 📎 2" instead of carrying a second pill.
+    val contentColor = if (isCompleted) CharcoalTertiary else AmberAccent
+    val textSize = if (isCompleted) 11.sp else 12.sp
 
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = bgColor,
-        border = BorderStroke(0.8.dp, borderColor),
-        modifier = modifier
-            .padding(start = 6.dp)
-            .testTag("task_attachment_badge_${task.id}")
+    Row(
+        modifier = modifier.testTag("task_attachment_badge_${task.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Attachment,
-                contentDescription = "$count ${if (count == 1) "attachment" else "attachments"}",
-                tint = contentColor,
-                modifier = Modifier.size(11.dp)
-            )
-            Text(
-                text = count.toString(),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = contentColor
-            )
-        }
+        Icon(
+            imageVector = Icons.Default.Attachment,
+            contentDescription = "$count ${if (count == 1) "attachment" else "attachments"}",
+            tint = contentColor,
+            modifier = Modifier.size(12.dp)
+        )
+        Text(
+            text = count.toString(),
+            fontSize = textSize,
+            fontWeight = FontWeight.Medium,
+            color = contentColor
+        )
     }
 }
 
