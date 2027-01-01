@@ -230,6 +230,7 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                             onRenameProject = { projectId, name -> viewModel.renameProject(projectId, name) },
                             onDeleteProject = { project, deleteTasks -> viewModel.deleteProject(project, deleteTasks) },
                             onToggleProjectComplete = { viewModel.toggleProjectComplete(it) },
+                            onReorderProjects = { viewModel.reorderProjects(it) },
                             reminderHealth = reminderHealth,
                             nextReminderAt = nextReminderAt
                         )

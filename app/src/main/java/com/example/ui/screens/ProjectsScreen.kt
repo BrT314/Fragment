@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
@@ -29,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -54,22 +64,64 @@ import com.example.ui.theme.CompletedBg
 import com.example.ui.theme.CompletedMuted
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.WarmBackground
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
  * The project browser reached by long-pressing the bell on the Tasks page.
  * Projects are listed like folders: ongoing first, finished ones collapsed
  * under a "Completed n" toggle. Tapping a folder opens that project's tasks.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProjectsPage(
     projects: List<Project>,
     tasks: List<Task>,
     onBackToTasks: () -> Unit,
     onOpenProject: (Long) -> Unit,
+    onReorderProjects: (List<Project>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ongoingProjects = remember(projects) { projects.filter { !it.isCompleted } }
     val completedProjects = remember(projects) { projects.filter { it.isCompleted } }
+
+    // Working copies so a drag moves rows immediately, before the database
+    // round-trip returns the reordered list.
+    var localOngoing by remember { mutableStateOf(ongoingProjects) }
+    var localCompleted by remember { mutableStateOf(completedProjects) }
+
+    val lazyListState = rememberLazyListState()
+    val reorderableLazyListState = rememberReorderableLazyListState(lazyListState) { from, to ->
+        val fromOngoing = localOngoing.indexOfFirst { it.id == from.key }
+        val toOngoing = localOngoing.indexOfFirst { it.id == to.key }
+        if (fromOngoing != -1 && toOngoing != -1) {
+            if (fromOngoing != toOngoing) {
+                localOngoing = localOngoing.toMutableList().apply {
+                    add(toOngoing, removeAt(fromOngoing))
+                }
+            }
+        } else {
+            val fromCompleted = localCompleted.indexOfFirst { it.id == from.key }
+            val toCompleted = localCompleted.indexOfFirst { it.id == to.key }
+            if (fromCompleted != -1 && toCompleted != -1 && fromCompleted != toCompleted) {
+                localCompleted = localCompleted.toMutableList().apply {
+                    add(toCompleted, removeAt(fromCompleted))
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(ongoingProjects) {
+        if (!reorderableLazyListState.isAnyItemDragging) {
+            localOngoing = ongoingProjects
+        }
+    }
+    LaunchedEffect(completedProjects) {
+        if (!reorderableLazyListState.isAnyItemDragging) {
+            localCompleted = completedProjects
+        }
+    }
+
     val pendingByProject = remember(tasks) {
         tasks.filter { !it.isCompleted }.groupBy { it.projectId }
     }
@@ -84,6 +136,7 @@ fun ProjectsPage(
             .background(WarmBackground)
     ) {
         LazyColumn(
+            state = lazyListState,
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
@@ -165,16 +218,51 @@ fun ProjectsPage(
                     }
                 }
             } else {
-                items(ongoingProjects, key = { it.id }) { project ->
-                    ProjectFolderRow(
-                        project = project,
-                        pendingCount = pendingByProject[project.id]?.size ?: 0,
-                        doneCount = doneByProject[project.id]?.size ?: 0,
-                        onClick = { onOpenProject(project.id) }
-                    )
+                items(localOngoing, key = { it.id }) { project ->
+                    ReorderableItem(
+                        state = reorderableLazyListState,
+                        key = project.id
+                    ) { isDragging ->
+                        val haptic = LocalHapticFeedback.current
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val elevation by animateDpAsState(
+                            targetValue = if (isDragging) 8.dp else 0.dp,
+                            animationSpec = tween(120),
+                            label = "project_elevation"
+                        )
+                        val scale by animateFloatAsState(
+                            targetValue = if (isDragging) 1.02f else 1f,
+                            animationSpec = tween(120),
+                            label = "project_scale"
+                        )
+                        ProjectFolderRow(
+                            project = project,
+                            pendingCount = pendingByProject[project.id]?.size ?: 0,
+                            doneCount = doneByProject[project.id]?.size ?: 0,
+                            onClick = { onOpenProject(project.id) },
+                            interactionSource = interactionSource,
+                            dragHandleModifier = Modifier.longPressDraggableHandle(
+                                interactionSource = interactionSource,
+                                onDragStarted = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                },
+                                onDragStopped = {
+                                    onReorderProjects(localOngoing + localCompleted)
+                                }
+                            ),
+                            isDragging = isDragging,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                shadowElevation = elevation.toPx()
+                                shape = RoundedCornerShape(16.dp)
+                                clip = false
+                            }
+                        )
+                    }
                 }
 
-                if (completedProjects.isNotEmpty()) {
+                if (localCompleted.isNotEmpty()) {
                     item(key = "projects_completed_toggle") {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -190,7 +278,7 @@ fun ProjectsPage(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "Completed ${completedProjects.size}",
+                                    text = "Completed ${localCompleted.size}",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = CompletedMuted
@@ -206,13 +294,48 @@ fun ProjectsPage(
                     }
 
                     if (completedExpanded) {
-                        items(completedProjects, key = { it.id }) { project ->
-                            ProjectFolderRow(
-                                project = project,
-                                pendingCount = pendingByProject[project.id]?.size ?: 0,
-                                doneCount = doneByProject[project.id]?.size ?: 0,
-                                onClick = { onOpenProject(project.id) }
-                            )
+                        items(localCompleted, key = { it.id }) { project ->
+                            ReorderableItem(
+                                state = reorderableLazyListState,
+                                key = project.id
+                            ) { isDragging ->
+                                val haptic = LocalHapticFeedback.current
+                                val interactionSource = remember { MutableInteractionSource() }
+                                val elevation by animateDpAsState(
+                                    targetValue = if (isDragging) 8.dp else 0.dp,
+                                    animationSpec = tween(120),
+                                    label = "project_elevation"
+                                )
+                                val scale by animateFloatAsState(
+                                    targetValue = if (isDragging) 1.02f else 1f,
+                                    animationSpec = tween(120),
+                                    label = "project_scale"
+                                )
+                                ProjectFolderRow(
+                                    project = project,
+                                    pendingCount = pendingByProject[project.id]?.size ?: 0,
+                                    doneCount = doneByProject[project.id]?.size ?: 0,
+                                    onClick = { onOpenProject(project.id) },
+                                    interactionSource = interactionSource,
+                                    dragHandleModifier = Modifier.longPressDraggableHandle(
+                                        interactionSource = interactionSource,
+                                        onDragStarted = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDragStopped = {
+                                            onReorderProjects(localOngoing + localCompleted)
+                                        }
+                                    ),
+                                    isDragging = isDragging,
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        shadowElevation = elevation.toPx()
+                                        shape = RoundedCornerShape(16.dp)
+                                        clip = false
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -227,13 +350,23 @@ private fun ProjectFolderRow(
     pendingCount: Int,
     doneCount: Int,
     onClick: () -> Unit,
+    interactionSource: MutableInteractionSource,
+    dragHandleModifier: Modifier,
+    isDragging: Boolean,
     modifier: Modifier = Modifier
 ) {
     val completed = project.isCompleted
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = if (completed) CompletedBg else CardWhite,
-        border = BorderStroke(1.dp, if (completed) DividerColor else CardBorder),
+        border = BorderStroke(
+            width = if (isDragging) 1.5.dp else 1.dp,
+            color = when {
+                isDragging -> AmberAccent.copy(alpha = 0.75f)
+                completed -> DividerColor
+                else -> CardBorder
+            }
+        ),
         modifier = modifier
             .fillMaxWidth()
             .testTag("project_folder_${project.id}")
@@ -242,7 +375,12 @@ private fun ProjectFolderRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onClick)
+                .then(dragHandleModifier)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                )
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

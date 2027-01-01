@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.fragments.kvpt"
     minSdk = 24
     targetSdk = 36
-    versionCode = 23
-    versionName = "2.4.1"
+    versionCode = 24
+    versionName = "3.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -101,8 +101,6 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
-  // WebViewAssetLoader for the offline KaTeX reading mode.
-  implementation("androidx.webkit:webkit:1.12.1")
   // Version-pin only; see the note on "fragment" in gradle/libs.versions.toml.
   implementation(libs.androidx.fragment)
   // implementation(libs.androidx.datastore.preferences)

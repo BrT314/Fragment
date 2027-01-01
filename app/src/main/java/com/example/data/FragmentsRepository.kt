@@ -206,11 +206,18 @@ class FragmentsRepository(
         projectDao.updateProjects(listOf(updated))
     }
 
+    /** Persists the folder order after a drag on the projects page. */
+    suspend fun updateProjectsOrder(orderedProjects: List<Project>) {
+        projectDao.updateProjects(orderedProjects.mapIndexed { index, project ->
+            project.copy(orderIndex = index)
+        })
+    }
+
     /**
      * Applies a parsed backup file.
      *
      * Archives replace the notebook and, when the file carries task data, the
-     * task list as well. A lone document (a single .md or .txt) is appended as
+     * task list as well. A lone document (a single .txt) is appended as
      * one note instead, so choosing a single file never wipes the notebook.
      */
     suspend fun restoreBackup(payload: BackupPayload) {

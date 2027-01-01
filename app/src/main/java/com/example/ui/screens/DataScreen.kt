@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
@@ -41,8 +40,6 @@ import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,7 +73,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -119,7 +115,6 @@ fun DataScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    var exportFormat by remember { mutableStateOf("txt") } // "md" or "txt"
     var isExporting by remember { mutableStateOf(false) }
     var exportSuccessMessage by remember { mutableStateOf<String?>(null) }
     var exportFailed by remember { mutableStateOf(false) }
@@ -155,7 +150,7 @@ fun DataScreen(
             if (payload == null) {
                 importPayload = null
                 importFailed = true
-                val message = "Could not read that file. Choose a Fragment backup (.zip, .md or .txt)."
+                val message = "Could not read that file. Choose a Fragment backup (.zip or .txt)."
                 importStatus = message
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             } else {
@@ -201,7 +196,6 @@ fun DataScreen(
                 tasks = tasks,
                 projects = projects,
                 noteTagsMap = noteTagsMap,
-                format = exportFormat,
                 zipName = sanitizeZipName(exportFileName, defaultZipName)
             )
             isExporting = false
@@ -322,22 +316,12 @@ fun DataScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    FormatDropdown(
-                        format = exportFormat,
-                        onSelect = { exportFormat = it },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ExportArchiveButton(
-                        enabled = canExport,
-                        isExporting = isExporting,
-                        onClick = { showExportDialog = true },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                ExportArchiveButton(
+                    enabled = canExport,
+                    isExporting = isExporting,
+                    onClick = { showExportDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 if (exportSuccessMessage != null) {
                     Spacer(modifier = Modifier.height(14.dp))
@@ -449,7 +433,6 @@ fun DataScreen(
 
     if (showExportDialog) {
         ExportBackupDialog(
-            format = exportFormat,
             fileName = exportFileName,
             onFileNameChange = { exportFileName = it },
             onDismiss = { showExportDialog = false },
@@ -621,65 +604,6 @@ private fun SectionHeading(icon: ImageVector, title: String, subtitle: String) {
 }
 
 @Composable
-private fun FormatDropdown(
-    format: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val label = if (format == "md") "Markdown (.md)" else "Plain Text (.txt)"
-
-    Box(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(Color(0xFFFBF7F0))
-                .border(1.dp, Color(0xFFEEE7DC), RoundedCornerShape(26.dp))
-                .clickable { expanded = true }
-                .padding(horizontal = 12.dp)
-                .testTag("export_format_dropdown"),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Description,
-                contentDescription = null,
-                tint = CharcoalPrimary,
-                modifier = Modifier.size(17.dp)
-            )
-            Spacer(modifier = Modifier.width(7.dp))
-            Text(
-                text = label,
-                fontSize = 13.sp,
-                color = CharcoalPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowDown,
-                contentDescription = "Choose export format",
-                tint = CharcoalSecondary,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            listOf("txt" to "Plain Text (.txt)", "md" to "Markdown (.md)").forEach { (value, text) ->
-                DropdownMenuItem(
-                    text = { Text(text = text, fontSize = 14.sp, color = CharcoalPrimary) },
-                    onClick = {
-                        onSelect(value)
-                        expanded = false
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun ExportArchiveButton(
     enabled: Boolean,
     isExporting: Boolean,
@@ -747,14 +671,11 @@ private fun StatusBanner(message: String, isError: Boolean, showIcon: Boolean) {
  */
 @Composable
 private fun ExportBackupDialog(
-    format: String,
     fileName: String,
     onFileNameChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    val formatLabel = if (format == "md") "Markdown (.md)" else "plain text (.txt)"
-
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -795,7 +716,7 @@ private fun ExportBackupDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "Saves your notes, tags and tasks as one ZIP archive, with every note written as a $formatLabel document.",
+                    text = "Saves your notes, tags and tasks as one ZIP archive, with every note written as a plain text (.txt) document.",
                     fontSize = 13.sp,
                     color = CharcoalSecondary,
                     lineHeight = 19.sp
@@ -1013,11 +934,10 @@ private suspend fun exportArchive(
     tasks: List<Task>,
     projects: List<Project>,
     noteTagsMap: Map<Long, List<Tag>>,
-    format: String,
     zipName: String
 ): ExportOutcome? = withContext(Dispatchers.IO) {
     try {
-        val ext = if (format == "md") ".md" else ".txt"
+        val ext = ".txt"
 
         val cacheDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val zipFile = File(cacheDir, zipName)

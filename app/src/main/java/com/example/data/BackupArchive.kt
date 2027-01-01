@@ -17,8 +17,8 @@ data class RestoredNote(val note: Note, val tagNames: List<String>)
 /**
  * Everything a single backup file can restore.
  *
- * [tasks] is null when the file simply has no task data (a Markdown/plain-text
- * archive): those restores leave the existing tasks untouched. [replaceAll] is
+ * [tasks] is null when the file simply has no task data (a plain-text archive):
+ * those restores leave the existing tasks untouched. [replaceAll] is
  * false for a lone document, which is added instead of replacing the notebook.
  */
 data class BackupPayload(
@@ -145,7 +145,13 @@ object BackupArchive {
      */
     fun parse(bytes: ByteArray, sourceName: String): BackupPayload? {
         if (bytes.isEmpty()) return null
-        return if (isZip(bytes)) parseZip(bytes, sourceName) else parseSingleDocument(bytes, sourceName)
+        return when {
+            isZip(bytes) -> parseZip(bytes, sourceName)
+            // Only plain-text documents are accepted; a legacy .md file has to
+            // be renamed to .txt before it can be imported.
+            sourceName.lowercase(Locale.US).endsWith(".txt") -> parseSingleDocument(bytes, sourceName)
+            else -> null
+        }
     }
 
     private fun isZip(bytes: ByteArray): Boolean {
@@ -170,7 +176,7 @@ object BackupArchive {
                             lower.endsWith("/" + MANIFEST_FILE) || lower == MANIFEST_FILE -> {
                                 manifest = zip.readBytes().toString(Charsets.UTF_8)
                             }
-                            lower.endsWith(".md") || lower.endsWith(".txt") -> {
+                            lower.endsWith(".txt") -> {
                                 documents += name to zip.readBytes().toString(Charsets.UTF_8)
                             }
                         }

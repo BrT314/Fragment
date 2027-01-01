@@ -665,6 +665,12 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun reorderProjects(orderedProjects: List<Project>) {
+        viewModelScope.launch {
+            repository.updateProjectsOrder(orderedProjects)
+        }
+    }
+
     fun deleteTask(task: Task) {
         viewModelScope.launch {
             ReminderScheduler.cancelReminders(

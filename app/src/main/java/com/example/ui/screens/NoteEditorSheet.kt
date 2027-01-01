@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -56,10 +55,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,7 +83,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -138,14 +134,6 @@ fun NoteEditorSheet(
     var selectedTagIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var isTagDialogOpen by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
-
-    // Reading mode renders the body as Markdown. It is a pure view switch: the
-    // note still stores one raw string, so saving, search and undo/redo are
-    // untouched by it.
-    var isReadingMode by remember { mutableStateOf(false) }
-    // Match count reported by the WebView search while reading.
-    var readingMatchCount by remember { mutableStateOf(0) }
-    val context = LocalContext.current
 
     // Used to scroll the content field's cursor into the visible area when the
     // keyboard appears or while the user types anywhere in a long note.
@@ -257,8 +245,7 @@ fun NoteEditorSheet(
 
     // Visual transformations for search highlighting
     val currentMatch = allMatches.getOrNull(activeMatchIndex)
-    // Reading mode counts matches inside the rendered page; formulas are skipped.
-    val matchTotal = if (isReadingMode) readingMatchCount else allMatches.size
+    val matchTotal = allMatches.size
 
     val titleVisualTransformation = remember(searchQuery, currentMatch) {
         val activeOffset = if (currentMatch?.isTitle == true) currentMatch.index else null
@@ -335,7 +322,6 @@ fun NoteEditorSheet(
             undoStack = listOf(EditorSnapshot(initialTitle, initialContent, TextRange(initialContent.length)))
             redoStack = emptyList()
             isUndoRedoAction = false
-            isReadingMode = false
             isSearchOpen = false
             searchQuery = ""
             activeMatchIndex = 0
@@ -708,20 +694,6 @@ fun NoteEditorSheet(
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
-
-                                    // Reading / editing toggle: same 26dp hit area and
-                                    // 16dp glyph as undo / redo so the row keeps its rhythm.
-                                    IconButton(
-                                        onClick = { isReadingMode = !isReadingMode },
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isReadingMode) Icons.Outlined.Edit else Icons.Outlined.Visibility,
-                                            contentDescription = if (isReadingMode) "Edit note" else "Preview Markdown",
-                                            tint = CharcoalSecondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
                                 }
 
                                 IconButton(
@@ -740,24 +712,6 @@ fun NoteEditorSheet(
                     }
                 }
 
-                // Reading mode is its own single scroll container: the rendered page
-                // (tags + title + Markdown/KaTeX) scrolls inside the WebView while the
-                // Save bar and the tools row above stay fixed.
-                if (isReadingMode) {
-                    MarkdownWebView(
-                        title = title.ifBlank { "Untitled" },
-                        tagNames = availableTags
-                            .filter { selectedTagIds.contains(it.id) }
-                            .map { it.name },
-                        body = contentValue.text,
-                        searchQuery = if (isSearchOpen) searchQuery else "",
-                        activeMatchIndex = activeMatchIndex,
-                        onMatchCount = { readingMatchCount = it },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    )
-                } else {
                 // Everything under the toolbar scrolls as one page, so a long note
                 // can always be scrolled instead of stopping at the last visible line.
                 Column(
@@ -843,20 +797,7 @@ fun NoteEditorSheet(
                         BasicTextField(
                             value = contentValue,
                             onValueChange = { newValue ->
-                                // Compose 1.7 exposes no onPaste callback, so the pasted
-                                // slice is recovered from the edit itself: a single change
-                                // that inserts several Markdown markers is a paste.
-                                val markdownPasted = MarkdownPasteDetector
-                                    .looksLikeMarkdownInsertion(contentValue.text, newValue.text)
                                 contentValue = newValue
-                                if (markdownPasted && !isReadingMode) {
-                                    isReadingMode = true
-                                    Toast.makeText(
-                                        context,
-                                        "已识别 Markdown，切换为阅读模式",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
                                 scrollToCursor()
                             },
                             onTextLayout = { contentLayoutResult = it },
@@ -895,7 +836,6 @@ fun NoteEditorSheet(
                     // Extra room at the end: about half a screen of scroll, so the
                     // last lines can be lifted above the keyboard while typing.
                     Spacer(modifier = Modifier.height(280.dp))
-                }
                 }
             }
         }

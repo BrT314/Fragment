@@ -126,6 +126,7 @@ fun TasksScreen(
     onRenameProject: (Long, String) -> Unit = { _, _ -> },
     onDeleteProject: (Project, Boolean) -> Unit = { _, _ -> },
     onToggleProjectComplete: (Project) -> Unit = {},
+    onReorderProjects: (List<Project>) -> Unit = {},
     reminderHealth: ReminderHealth? = null,
     nextReminderAt: Long? = null,
     modifier: Modifier = Modifier
@@ -184,6 +185,7 @@ fun TasksScreen(
                     tasks = tasks,
                     onBackToTasks = onCloseProjectsPage,
                     onOpenProject = { projectId -> onOpenProject(projectId) },
+                    onReorderProjects = onReorderProjects,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
