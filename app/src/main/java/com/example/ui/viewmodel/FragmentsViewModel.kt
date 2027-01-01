@@ -69,6 +69,41 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
+     * Notes tab view state, hoisted here because the tab's composables are
+     * disposed whenever another tab is showing - only the ViewModel (and state
+     * owned above the tab transition) survives the switch. These restore the
+     * same page when the Notes tab returns: all notes, the folder list, one
+     * tag folder (incl. Untagged) or an active global search.
+     */
+    private val _notesViewMode = MutableStateFlow("all") // "all" | "tags"
+    val notesViewMode: StateFlow<String> = _notesViewMode.asStateFlow()
+
+    private val _notesSelectedTagId = MutableStateFlow<Long?>(null) // null = folder list, -1L = untagged, else tag id
+    val notesSelectedTagId: StateFlow<Long?> = _notesSelectedTagId.asStateFlow()
+
+    private val _notesSearching = MutableStateFlow(false)
+    val notesSearching: StateFlow<Boolean> = _notesSearching.asStateFlow()
+
+    private val _notesSearchQuery = MutableStateFlow("")
+    val notesSearchQuery: StateFlow<String> = _notesSearchQuery.asStateFlow()
+
+    fun setNotesViewMode(mode: String) {
+        _notesViewMode.value = mode
+    }
+
+    fun setNotesSelectedTagId(tagId: Long?) {
+        _notesSelectedTagId.value = tagId
+    }
+
+    fun setNotesSearching(searching: Boolean) {
+        _notesSearching.value = searching
+    }
+
+    fun setNotesSearchQuery(query: String) {
+        _notesSearchQuery.value = query
+    }
+
+    /**
      * Project the Tasks list is currently showing (null for the main list).
      * A task created from inside a project view belongs to that project, and
      * its completed tasks stay inside the project instead of the main list.

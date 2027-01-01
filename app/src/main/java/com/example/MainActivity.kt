@@ -19,6 +19,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -126,6 +127,15 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
     val noteEditorState by viewModel.noteEditorState.collectAsStateWithLifecycle()
     val taskEditorState by viewModel.taskEditorState.collectAsStateWithLifecycle()
 
+    // Notes view state lives in the ViewModel (and the list state here, above
+    // the tab transition) so switching tabs and coming back keeps the same
+    // page, search and scroll instead of resetting to the note stream.
+    val notesViewMode by viewModel.notesViewMode.collectAsStateWithLifecycle()
+    val notesSelectedTagId by viewModel.notesSelectedTagId.collectAsStateWithLifecycle()
+    val notesSearching by viewModel.notesSearching.collectAsStateWithLifecycle()
+    val notesSearchQuery by viewModel.notesSearchQuery.collectAsStateWithLifecycle()
+    val notesListState = rememberLazyListState()
+
     val noteTagsMap = remember(tags, crossRefs) {
         val tagMap = tags.associateBy { it.id }
         crossRefs.groupBy({ it.noteId }, { it.tagId })
@@ -197,6 +207,15 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                             onReorderTags = { viewModel.reorderTags(it) },
                             onRenameTag = { tagId, name -> viewModel.renameTag(tagId, name) },
                             onActiveTagChange = { viewModel.setActiveTagFilter(it) },
+                            viewMode = notesViewMode,
+                            onViewModeChange = { viewModel.setNotesViewMode(it) },
+                            selectedTagId = notesSelectedTagId,
+                            onSelectedTagIdChange = { viewModel.setNotesSelectedTagId(it) },
+                            isGlobalSearching = notesSearching,
+                            onGlobalSearchingChange = { viewModel.setNotesSearching(it) },
+                            globalSearchQuery = notesSearchQuery,
+                            onGlobalSearchQueryChange = { viewModel.setNotesSearchQuery(it) },
+                            listState = notesListState,
                             onAddNote = { tagIds -> viewModel.openCreateNote(tagIds) }
                         )
                     }

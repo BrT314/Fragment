@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,7 +63,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,16 +114,25 @@ fun NotesScreen(
     onReorderTags: (List<Tag>) -> Unit = {},
     onRenameTag: (Long, String) -> Unit = { _, _ -> },
     onActiveTagChange: (Long?) -> Unit = {},
+    // View state is hoisted into the ViewModel (and the list state into the
+    // activity): this screen is disposed on every tab switch, so anything it
+    // remembers locally - saveable included - is lost. These restore the same
+    // page when the tab returns. Defaults keep previews and tests usable.
+    viewMode: String = "all",
+    onViewModeChange: (String) -> Unit = {},
+    selectedTagId: Long? = null,
+    onSelectedTagIdChange: (Long?) -> Unit = {},
+    isGlobalSearching: Boolean = false,
+    onGlobalSearchingChange: (Boolean) -> Unit = {},
+    globalSearchQuery: String = "",
+    onGlobalSearchQueryChange: (String) -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
     noteEditorOpen: Boolean = false,
     tags: List<Tag> = emptyList(),
     noteTagsMap: Map<Long, List<Tag>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    // Saveable so leaving the Notes tab and coming back restores the same page:
-    // all notes, the tag folder list or one tag folder (incl. Untagged).
-    var viewMode by rememberSaveable { mutableStateOf("all") } // "all" | "tags"
-    var selectedTagId by rememberSaveable { mutableStateOf<Long?>(null) } // null = category list, -1L = untagged, or tag.id
     var showAboutDialog by remember { mutableStateOf(false) }
 
     // Inline rename of the tag shown in the detail header (long-press its title).
@@ -149,16 +158,14 @@ fun NotesScreen(
         isRenamingTag = false
     }
 
-    // Global search state triggered by long-pressing the "Notes" title. Saveable
-    // like the folder selection above so a tab switch does not drop the search.
-    var isGlobalSearching by rememberSaveable { mutableStateOf(false) }
-    var globalSearchQuery by rememberSaveable { mutableStateOf("") }
+    // Global search is triggered by long-pressing the "Notes" title; its flag
+    // and query live in the ViewModel with the rest of the view state.
     val globalSearchFocusRequester = remember { FocusRequester() }
     val haptic = LocalHapticFeedback.current
 
     BackHandler(enabled = !noteEditorOpen && isGlobalSearching) {
-        isGlobalSearching = false
-        globalSearchQuery = ""
+        onGlobalSearchingChange(false)
+        onGlobalSearchQueryChange("")
     }
 
     LaunchedEffect(isGlobalSearching) {
@@ -204,9 +211,9 @@ fun NotesScreen(
         if (isRenamingTag) {
             isRenamingTag = false
         } else if (selectedTagId != null) {
-            selectedTagId = null
+            onSelectedTagIdChange(null)
         } else {
-            viewMode = "all"
+            onViewModeChange("all")
         }
     }
 
@@ -215,7 +222,9 @@ fun NotesScreen(
 
     var localPinnedNotes by remember { mutableStateOf(pinnedNotes) }
     var localOtherNotes by remember { mutableStateOf(otherNotes) }
-    val lazyListState = rememberLazyListState()
+    // The list state is owned above the tab transition (passed in), so the
+    // scroll position survives switching tabs and back.
+    val lazyListState = listState
 
     // Filtered notes for tag detail view
     val filteredNotes = remember(notes, noteTagsMap, selectedTagId) {
@@ -340,7 +349,7 @@ fun NotesScreen(
                 indication = null
             ) {
                 if (isGlobalSearching && globalSearchQuery.isEmpty()) {
-                    isGlobalSearching = false
+                    onGlobalSearchingChange(false)
                 }
             }
     ) {
@@ -387,7 +396,7 @@ fun NotesScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 BasicTextField(
                                     value = globalSearchQuery,
-                                    onValueChange = { globalSearchQuery = it },
+                                    onValueChange = { onGlobalSearchQueryChange(it) },
                                     textStyle = TextStyle(
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Medium,
@@ -411,9 +420,9 @@ fun NotesScreen(
                                 IconButton(
                                     onClick = {
                                         if (globalSearchQuery.isNotEmpty()) {
-                                            globalSearchQuery = ""
+                                            onGlobalSearchQueryChange("")
                                         } else {
-                                            isGlobalSearching = false
+                                            onGlobalSearchingChange(false)
                                         }
                                     },
                                     modifier = Modifier.size(32.dp)
@@ -440,7 +449,7 @@ fun NotesScreen(
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
-                                            .clickable { selectedTagId = null }
+                                            .clickable { onSelectedTagIdChange(null) }
                                             .padding(vertical = 4.dp)
                                             .testTag("tag_detail_back_button")
                                     ) {
@@ -588,7 +597,7 @@ fun NotesScreen(
                                                 onClick = { },
                                                 onLongClick = {
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    isGlobalSearching = true
+                                                    onGlobalSearchingChange(true)
                                                 }
                                             )
                                     ) {
@@ -634,8 +643,8 @@ fun NotesScreen(
                             // carries the state (amber while the tag folders are showing).
                             IconButton(
                                 onClick = {
-                                    viewMode = if (viewMode == "tags") "all" else "tags"
-                                    selectedTagId = null
+                                    onViewModeChange(if (viewMode == "tags") "all" else "tags")
+                                    onSelectedTagIdChange(null)
                                 },
                                 modifier = Modifier
                                     .padding(top = 2.dp)
@@ -831,7 +840,7 @@ fun NotesScreen(
                                 title = "Untagged",
                                 count = untaggedCount,
                                 isUntagged = true,
-                                onClick = { selectedTagId = -1L },
+                                onClick = { onSelectedTagIdChange(-1L) },
                                 modifier = handleModifier
                             )
 
@@ -844,7 +853,7 @@ fun NotesScreen(
                                     title = tag.name,
                                     count = tagCount,
                                     isUntagged = false,
-                                    onClick = { selectedTagId = tag.id },
+                                    onClick = { onSelectedTagIdChange(tag.id) },
                                     modifier = handleModifier
                                 )
                             }
