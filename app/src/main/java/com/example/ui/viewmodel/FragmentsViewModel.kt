@@ -76,8 +76,34 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
     private val _activeProjectId = MutableStateFlow<Long?>(null)
     val activeProjectId: StateFlow<Long?> = _activeProjectId.asStateFlow()
 
+    /**
+     * Whether the Tasks tab shows the project browser (the folder list reached
+     * by long-pressing the bell). False means the ordinary task list.
+     */
+    private val _projectsPageOpen = MutableStateFlow(false)
+    val projectsPageOpen: StateFlow<Boolean> = _projectsPageOpen.asStateFlow()
+
     fun openProject(projectId: Long?) {
         _activeProjectId.value = projectId
+        _projectsPageOpen.value = false
+    }
+
+    /** Opens the project browser from the task list. */
+    fun openProjectsPage() {
+        _activeProjectId.value = null
+        _projectsPageOpen.value = true
+    }
+
+    /** Leaves the project browser back to the task list (back gesture or folder icon). */
+    fun closeProjectsPage() {
+        _activeProjectId.value = null
+        _projectsPageOpen.value = false
+    }
+
+    /** Back inside a project walks up to the project browser, not the task list. */
+    fun backToProjectsPage() {
+        _activeProjectId.value = null
+        _projectsPageOpen.value = true
     }
 
     private val _noteEditorState = MutableStateFlow(NoteEditorState())
@@ -511,7 +537,8 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
         reminderEnabled: Boolean = true,
         occurrences: List<ReminderOccurrence> = emptyList(),
         notes: String? = null,
-        attachments: List<TaskAttachment> = emptyList()
+        attachments: List<TaskAttachment> = emptyList(),
+        projectId: Long? = null
     ) {
         viewModelScope.launch {
             val currentTask = _taskEditorState.value.task
@@ -528,7 +555,7 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
             val sortedOccurrences = occurrences.sortedBy { it.timestamp }
 
             if (currentTask == null) {
-                val targetProjectId = _taskEditorState.value.projectId
+                val targetProjectId = projectId
                 val currentTasks = repository.allTasks.first()
                 // Only shift siblings inside the same bucket (main list or the
                 // same project), so project tasks keep their own order.
@@ -569,7 +596,8 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
                     reminderTimestamp = dueTimestamp,
                     occurrences = sortedOccurrences,
                     notes = cleanedNotes,
-                    attachments = attachments
+                    attachments = attachments,
+                    projectId = projectId
                 )
                 repository.updateTask(updatedTask)
 
@@ -688,13 +716,15 @@ class FragmentsViewModel(application: Application) : AndroidViewModel(applicatio
     /**
      * Deletes a project. With [deleteTasks] its tasks go with it; otherwise
      * they are detached back to the main Tasks list. Leaving the project view
-     * if the deleted one was open, so the UI never shows a dangling project.
+     * if the deleted one was open, so the UI never shows a dangling project:
+     * the user lands on the project browser, one level up.
      */
     fun deleteProject(project: Project, deleteTasks: Boolean) {
         viewModelScope.launch {
             repository.deleteProject(project, deleteTasks)
             if (_activeProjectId.value == project.id) {
                 _activeProjectId.value = null
+                _projectsPageOpen.value = true
             }
         }
     }

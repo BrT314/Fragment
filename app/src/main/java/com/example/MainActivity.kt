@@ -121,6 +121,7 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
     val tags by viewModel.tags.collectAsStateWithLifecycle()
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val activeProjectId by viewModel.activeProjectId.collectAsStateWithLifecycle()
+    val projectsPageOpen by viewModel.projectsPageOpen.collectAsStateWithLifecycle()
     val crossRefs by viewModel.noteCrossRefs.collectAsStateWithLifecycle()
     val noteEditorState by viewModel.noteEditorState.collectAsStateWithLifecycle()
     val taskEditorState by viewModel.taskEditorState.collectAsStateWithLifecycle()
@@ -219,7 +220,12 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
                             onReorderTasks = { viewModel.reorderTasks(it) },
                             projects = projects,
                             activeProjectId = activeProjectId,
+                            projectsPageOpen = projectsPageOpen,
+                            taskEditorOpen = taskEditorState.isOpen,
                             onOpenProject = { viewModel.openProject(it) },
+                            onOpenProjectsPage = { viewModel.openProjectsPage() },
+                            onCloseProjectsPage = { viewModel.closeProjectsPage() },
+                            onBackToProjectsPage = { viewModel.backToProjectsPage() },
                             onCreateProject = { viewModel.createProject(it) },
                             onRenameProject = { projectId, name -> viewModel.renameProject(projectId, name) },
                             onDeleteProject = { project, deleteTasks -> viewModel.deleteProject(project, deleteTasks) },
@@ -264,12 +270,14 @@ fun FragmentsApp(viewModel: FragmentsViewModel) {
             isOpen = taskEditorState.isOpen,
             taskToEdit = taskEditorState.task,
             onDismiss = { viewModel.closeTaskEditor() },
-            onSave = { title, dueTimestamp, alarmEnabled, occurrences, notes, attachments ->
-                viewModel.saveTask(title, dueTimestamp, alarmEnabled, occurrences, notes, attachments)
+            onSave = { title, dueTimestamp, alarmEnabled, occurrences, notes, attachments, projectId ->
+                viewModel.saveTask(title, dueTimestamp, alarmEnabled, occurrences, notes, attachments, projectId)
             },
             onDelete = { task ->
                 viewModel.deleteTask(task)
-            }
+            },
+            projects = projects,
+            initialProjectId = taskEditorState.projectId
         )
     }
 }

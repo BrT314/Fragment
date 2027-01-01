@@ -1,8 +1,16 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -87,6 +94,19 @@ import com.example.util.ReminderHealth
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
+/** Which Tasks page is showing: the task list, the project browser, or one project. */
+private sealed interface TasksView {
+    data object Main : TasksView
+    data object Projects : TasksView
+    data class Project(val id: Long) : TasksView
+}
+
+private fun TasksView.depth(): Int = when (this) {
+    TasksView.Main -> 0
+    TasksView.Projects -> 1
+    is TasksView.Project -> 2
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TasksScreen(
@@ -96,7 +116,12 @@ fun TasksScreen(
     onReorderTasks: (List<Task>) -> Unit = {},
     projects: List<Project> = emptyList(),
     activeProjectId: Long? = null,
+    projectsPageOpen: Boolean = false,
+    taskEditorOpen: Boolean = false,
     onOpenProject: (Long?) -> Unit = {},
+    onOpenProjectsPage: () -> Unit = {},
+    onCloseProjectsPage: () -> Unit = {},
+    onBackToProjectsPage: () -> Unit = {},
     onCreateProject: (String) -> Unit = {},
     onRenameProject: (Long, String) -> Unit = { _, _ -> },
     onDeleteProject: (Project, Boolean) -> Unit = { _, _ -> },
@@ -104,481 +129,468 @@ fun TasksScreen(
     reminderHealth: ReminderHealth? = null,
     nextReminderAt: Long? = null,
     modifier: Modifier = Modifier
- ) {
+) {
     val activeProject = remember(projects, activeProjectId) {
         projects.firstOrNull { it.id == activeProjectId }
     }
-    val inProjectView = activeProject != null
-
-    // Tasks of the current scope: the active project's tasks, or (on the main
-    // list) every task that belongs to no project. Project tasks never leak
-    // into the main pending/completed sections.
-    val scopeTasks = remember(tasks, activeProjectId) {
-        if (activeProjectId != null) {
-            tasks.filter { it.projectId == activeProjectId }
-        } else {
-            tasks.filter { it.projectId == null }
-        }
+    val tasksView = when {
+        activeProject != null -> TasksView.Project(activeProject.id)
+        projectsPageOpen -> TasksView.Projects
+        else -> TasksView.Main
     }
-    val scopePending = remember(scopeTasks) { scopeTasks.filter { !it.isCompleted } }
-    val scopeCompleted = remember(scopeTasks) { scopeTasks.filter { it.isCompleted } }
-    val projectPendingCount = remember(tasks) { tasks.count { !it.isCompleted && it.projectId != null } }
 
-    var localPendingTasks by remember { mutableStateOf(scopePending) }
-    var isCompletedSectionExpanded by remember { mutableStateOf(true) }
-    var showReminderHealthDialog by remember { mutableStateOf(false) }
+    // Back inside a project returns to the project browser, not out of the app;
+    // back on the browser returns to the task list. Dialogs and sheets above
+    // this screen keep their own back handling.
+    BackHandler(enabled = tasksView != TasksView.Main && !taskEditorOpen) {
+        if (tasksView is TasksView.Project) onBackToProjectsPage() else onCloseProjectsPage()
+    }
+
     var showProjectSheet by remember { mutableStateOf(false) }
-    var showProjectMenu by remember { mutableStateOf(false) }
+    var showReminderHealthDialog by remember { mutableStateOf(false) }
     var showRenameProjectDialog by remember { mutableStateOf(false) }
     var renameProjectText by remember { mutableStateOf("") }
     var showDeleteProjectStep1 by remember { mutableStateOf(false) }
     var showDeleteProjectStep2 by remember { mutableStateOf(false) }
     var showCompleteProjectDialog by remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
-
-    val lazyListState = rememberLazyListState()
-
-    val reorderableLazyListState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        val fromIndex = localPendingTasks.indexOfFirst { it.id == from.key }
-        val toIndex = if (to.key == "tasks_header") 0 else localPendingTasks.indexOfFirst { it.id == to.key }
-        if (fromIndex != -1 && toIndex != -1 && fromIndex != toIndex) {
-            localPendingTasks = localPendingTasks.toMutableList().apply {
-                add(toIndex, removeAt(fromIndex))
-            }
-        }
-    }
-
-    LaunchedEffect(scopePending) {
-        if (!reorderableLazyListState.isAnyItemDragging) {
-            localPendingTasks = scopePending
-        }
-    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(WarmBackground)
     ) {
-        LazyColumn(
-            state = lazyListState,
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(horizontal = 20.dp),
-            contentPadding = PaddingValues(top = 28.dp, bottom = 100.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Header
-            item(key = "tasks_header") {
-                Column(modifier = Modifier.padding(bottom = 12.dp)) {
-                    if (activeProject == null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Tasks",
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CharcoalPrimary,
-                                letterSpacing = (-0.6).sp,
-                                modifier = Modifier
-                                    .combinedClickable(
-                                        onClick = {},
-                                        onLongClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            showProjectSheet = true
-                                        }
-                                    )
-                                    .testTag("tasks_page_title")
-                            )
-
-                            // Everything that decides whether a reminder actually arrives
-                            // lives behind this bell: notifications, exact alarms, battery
-                            // exemption, the ROM autostart switch and a live test.
-                            IconButton(
-                                onClick = { showReminderHealthDialog = true },
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .testTag("tasks_reminder_settings_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Notifications,
-                                    contentDescription = "Reminder settings",
-                                    tint = CharcoalSecondary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        val project = activeProject
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                IconButton(
-                                    onClick = { onOpenProject(null) },
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .testTag("project_back_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Back to all tasks",
-                                        tint = CharcoalPrimary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-
-                                Text(
-                                    text = project.name,
-                                    fontSize = 30.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (project.isCompleted) CompletedMuted else CharcoalPrimary,
-                                    letterSpacing = (-0.5).sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textDecoration = if (project.isCompleted) TextDecoration.LineThrough else null,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("project_title")
-                                )
-                            }
-
-                            IconButton(
-                                onClick = { showProjectMenu = true },
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .testTag("project_menu_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "Project options",
-                                    tint = CharcoalSecondary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-
-                            DropdownMenu(
-                                expanded = showProjectMenu,
-                                onDismissRequest = { showProjectMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = if (project.isCompleted) "Reopen project" else "Mark project complete",
-                                            fontSize = 14.sp
-                                        )
-                                    },
-                                    onClick = {
-                                        showProjectMenu = false
-                                        if (!project.isCompleted && scopePending.isNotEmpty()) {
-                                            showCompleteProjectDialog = true
-                                        } else {
-                                            onToggleProjectComplete(project)
-                                        }
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(text = "Rename project", fontSize = 14.sp) },
-                                    onClick = {
-                                        showProjectMenu = false
-                                        renameProjectText = project.name
-                                        showRenameProjectDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(text = "Delete project", fontSize = 14.sp) },
-                                    onClick = {
-                                        showProjectMenu = false
-                                        showDeleteProjectStep1 = true
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = if (inProjectView) {
-                            val total = scopeTasks.size
-                            if (total == 0) "No tasks yet" else "${scopeCompleted.size}/$total completed"
-                        } else {
-                            when {
-                                scopePending.isNotEmpty() ->
-                                    if (scopePending.size == 1) "1 task pending" else "${scopePending.size} tasks pending"
-                                projectPendingCount > 0 ->
-                                    if (projectPendingCount == 1) "1 task pending in projects" else "$projectPendingCount tasks pending in projects"
-                                scopeCompleted.isEmpty() -> "All clear"
-                                else -> "All tasks completed"
-                            }
-                        },
-                        fontSize = 14.sp,
-                        color = CharcoalSecondary,
-                        fontWeight = FontWeight.Normal
-                    )
+        AnimatedContent(
+            targetState = tasksView,
+            transitionSpec = {
+                val forward = targetState.depth() > initialState.depth()
+                val enter = if (forward) {
+                    slideInHorizontally(animationSpec = tween(220)) { it / 4 } + fadeIn(animationSpec = tween(220))
+                } else {
+                    slideInHorizontally(animationSpec = tween(220)) { -it / 4 } + fadeIn(animationSpec = tween(220))
                 }
-            }
-
-            // Project chips (main list only): tap to enter a project; long-press
-            // the Tasks title above to open the manage sheet.
-            if (activeProject == null && projects.isNotEmpty()) {
-                item(key = "tasks_projects") {
-                    var completedProjectsExpanded by remember { mutableStateOf(false) }
-                    val ongoingProjects = projects.filter { !it.isCompleted }
-                    val completedProjects = projects.filter { it.isCompleted }
-                    val pendingByProject = remember(tasks) {
-                        tasks.filter { !it.isCompleted }.groupBy { it.projectId }
-                    }
-
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .padding(bottom = 2.dp)
-                            .testTag("projects_chip_row")
-                    ) {
-                        items(ongoingProjects, key = { it.id }) { project ->
-                            ProjectChip(
-                                project = project,
-                                pendingCount = pendingByProject[project.id]?.size ?: 0,
-                                isCompleted = false,
-                                onClick = { onOpenProject(project.id) }
-                            )
-                        }
-
-                        if (completedProjects.isNotEmpty()) {
-                            item(key = "projects_completed_toggle") {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (completedProjectsExpanded) CompletedBg else CardWhite,
-                                    border = BorderStroke(1.dp, DividerColor)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { completedProjectsExpanded = !completedProjectsExpanded }
-                                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            text = "Completed ${completedProjects.size}",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = CompletedMuted
-                                        )
-                                        Icon(
-                                            imageVector = if (completedProjectsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                            contentDescription = if (completedProjectsExpanded) "Collapse completed projects" else "Expand completed projects",
-                                            tint = CompletedMuted,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (completedProjectsExpanded) {
-                                items(completedProjects, key = { it.id }) { project ->
-                                    ProjectChip(
-                                        project = project,
-                                        pendingCount = pendingByProject[project.id]?.size ?: 0,
-                                        isCompleted = true,
-                                        onClick = { onOpenProject(project.id) }
-                                    )
-                                }
-                            }
-                        }
-                    }
+                val exit = if (forward) {
+                    slideOutHorizontally(animationSpec = tween(160)) { -it / 4 } + fadeOut(animationSpec = tween(160))
+                } else {
+                    slideOutHorizontally(animationSpec = tween(160)) { it / 4 } + fadeOut(animationSpec = tween(160))
                 }
-            }
-
-            // Reminder reliability warning (only rendered when the caller supplies diagnostics)
-            val health = reminderHealth
-            if (activeProject == null && health != null && health.needsAttention) {
-                item(key = "tasks_reminder_health") {
-                    ReminderHealthBanner(
-                        health = health,
-                        nextReminderAt = nextReminderAt,
-                        onReviewClick = { showReminderHealthDialog = true }
-                    )
-                }
-            }
-
-            // Empty state
-            if (scopeTasks.isEmpty()) {
-                item(key = "tasks_empty") {
-                    if (inProjectView) {
-                        EmptyProjectView()
-                    } else {
-                        EmptyTasksView()
-                    }
-                }
+                (enter togetherWith exit).using(SizeTransform(clip = false))
+            },
+            label = "tasks_view_transition",
+            modifier = Modifier.fillMaxSize()
+        ) { target ->
+            if (target is TasksView.Projects) {
+                ProjectsPage(
+                    projects = projects,
+                    tasks = tasks,
+                    onBackToTasks = onCloseProjectsPage,
+                    onOpenProject = { projectId -> onOpenProject(projectId) },
+                    modifier = Modifier.fillMaxSize()
+                )
             } else {
-                // Pending Tasks (Reorderable)
-                items(localPendingTasks, key = { it.id }) { task ->
-                    ReorderableItem(
-                        state = reorderableLazyListState,
-                        key = task.id
-                    ) { isDragging ->
-                        val haptic = LocalHapticFeedback.current
-                        val interactionSource = remember { MutableInteractionSource() }
+                // Keep the last known project for the outgoing view so deleting the
+                // open project still animates it out instead of flashing the main list.
+                val projectHolder = remember { Array<Project?>(1) { null } }
+                val liveProject = (target as? TasksView.Project)?.let { projectView ->
+                    projects.firstOrNull { it.id == projectView.id }
+                }
+                if (liveProject != null) {
+                    projectHolder[0] = liveProject
+                }
+                val project = if (target is TasksView.Project) projectHolder[0] else null
 
-                        val elevation by animateDpAsState(
-                            targetValue = if (isDragging) 8.dp else 0.dp,
-                            animationSpec = tween(120),
-                            label = "task_elevation"
-                        )
-                        val scale by animateFloatAsState(
-                            targetValue = if (isDragging) 1.025f else 1f,
-                            animationSpec = tween(120),
-                            label = "task_scale"
-                        )
+                // Tasks of the current scope: the active project's tasks, or (on the
+                // main list) every task that belongs to no project. Project tasks never
+                // leak into the main pending/completed sections.
+                val scopeTasks = remember(tasks, project?.id) {
+                    if (project != null) {
+                        tasks.filter { it.projectId == project.id }
+                    } else {
+                        tasks.filter { it.projectId == null }
+                    }
+                }
+                val scopePending = remember(scopeTasks) { scopeTasks.filter { !it.isCompleted } }
+                val scopeCompleted = remember(scopeTasks) { scopeTasks.filter { it.isCompleted } }
+                val projectPendingCount = remember(tasks) { tasks.count { !it.isCompleted && it.projectId != null } }
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    shadowElevation = elevation.toPx()
-                                    shape = RoundedCornerShape(16.dp)
-                                    clip = false
-                                }
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(CardWhite)
-                                .border(
-                                    width = if (isDragging) 1.5.dp else 1.dp,
-                                    color = if (isDragging) AmberAccent.copy(alpha = 0.75f) else CardBorder,
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                .longPressDraggableHandle(
-                                    interactionSource = interactionSource,
-                                    onDragStarted = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    },
-                                    onDragStopped = {
-                                        onReorderTasks(localPendingTasks)
-                                    }
-                                )
-                                .clickable(
-                                    interactionSource = interactionSource,
-                                    indication = null,
-                                    onClick = { onTaskClick(task) }
-                                )
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .testTag("task_card_${task.id}")
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Checkbox button
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clickable(onClick = { onToggleComplete(task) })
-                                        .testTag("task_checkbox_${task.id}"),
-                                    contentAlignment = Alignment.Center
+                var localPendingTasks by remember { mutableStateOf(scopePending) }
+                var isCompletedSectionExpanded by remember { mutableStateOf(true) }
+                var showProjectMenu by remember { mutableStateOf(false) }
+                val haptic = LocalHapticFeedback.current
+
+                val lazyListState = rememberLazyListState()
+
+                val reorderableLazyListState = rememberReorderableLazyListState(lazyListState) { from, to ->
+                    val fromIndex = localPendingTasks.indexOfFirst { it.id == from.key }
+                    val toIndex = if (to.key == "tasks_header") 0 else localPendingTasks.indexOfFirst { it.id == to.key }
+                    if (fromIndex != -1 && toIndex != -1 && fromIndex != toIndex) {
+                        localPendingTasks = localPendingTasks.toMutableList().apply {
+                            add(toIndex, removeAt(fromIndex))
+                        }
+                    }
+                }
+
+                LaunchedEffect(scopePending) {
+                    if (!reorderableLazyListState.isAnyItemDragging) {
+                        localPendingTasks = scopePending
+                    }
+                }
+
+                LazyColumn(
+                    state = lazyListState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp),
+                    contentPadding = PaddingValues(top = 28.dp, bottom = 100.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Header
+                    item(key = "tasks_header") {
+                        Column(modifier = Modifier.padding(bottom = 12.dp)) {
+                            if (project == null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Text(
+                                        text = "Tasks",
+                                        fontSize = 34.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CharcoalPrimary,
+                                        letterSpacing = (-0.6).sp,
+                                        modifier = Modifier
+                                            .combinedClickable(
+                                                onClick = {},
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    showProjectSheet = true
+                                                }
+                                            )
+                                            .testTag("tasks_page_title")
+                                    )
+
+                                    // Tap: reminder health. Long-press: the project browser,
+                                    // where this same corner shows the project icon instead.
                                     Box(
                                         modifier = Modifier
-                                            .size(22.dp)
+                                            .size(40.dp)
                                             .clip(CircleShape)
-                                            .border(1.5.dp, CharcoalTertiary, CircleShape)
-                                    )
+                                            .combinedClickable(
+                                                onClick = { showReminderHealthDialog = true },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onOpenProjectsPage()
+                                                }
+                                            )
+                                            .testTag("tasks_reminder_settings_button"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Notifications,
+                                            contentDescription = "Reminder settings",
+                                            tint = CharcoalSecondary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconButton(
+                                            onClick = { onBackToProjectsPage() },
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .testTag("project_back_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                contentDescription = "Back to projects",
+                                                tint = CharcoalPrimary,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
 
-                                Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = project.name,
+                                            fontSize = 30.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (project.isCompleted) CompletedMuted else CharcoalPrimary,
+                                            letterSpacing = (-0.5).sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textDecoration = if (project.isCompleted) TextDecoration.LineThrough else null,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("project_title")
+                                        )
+                                    }
 
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.Center
+                                    IconButton(
+                                        onClick = { showProjectMenu = true },
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .testTag("project_menu_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = "Project options",
+                                            tint = CharcoalSecondary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = showProjectMenu,
+                                        onDismissRequest = { showProjectMenu = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = if (project.isCompleted) "Reopen project" else "Mark project complete",
+                                                    fontSize = 14.sp
+                                                )
+                                            },
+                                            onClick = {
+                                                showProjectMenu = false
+                                                if (!project.isCompleted && scopePending.isNotEmpty()) {
+                                                    showCompleteProjectDialog = true
+                                                } else {
+                                                    onToggleProjectComplete(project)
+                                                }
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(text = "Rename project", fontSize = 14.sp) },
+                                            onClick = {
+                                                showProjectMenu = false
+                                                renameProjectText = project.name
+                                                showRenameProjectDialog = true
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(text = "Delete project", fontSize = 14.sp) },
+                                            onClick = {
+                                                showProjectMenu = false
+                                                showDeleteProjectStep1 = true
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            Text(
+                                text = if (project != null) {
+                                    val total = scopeTasks.size
+                                    if (total == 0) "No tasks yet" else "${scopeCompleted.size}/$total completed"
+                                } else {
+                                    when {
+                                        scopePending.isNotEmpty() ->
+                                            if (scopePending.size == 1) "1 task pending" else "${scopePending.size} tasks pending"
+                                        projectPendingCount > 0 ->
+                                            if (projectPendingCount == 1) "1 task pending in projects" else "$projectPendingCount tasks pending in projects"
+                                        scopeCompleted.isEmpty() -> "All clear"
+                                        else -> "All tasks completed"
+                                    }
+                                },
+                                fontSize = 14.sp,
+                                color = CharcoalSecondary,
+                                fontWeight = FontWeight.Normal
+                            )
+                        }
+                    }
+
+                    // Reminder reliability warning (only rendered when the caller supplies diagnostics)
+                    val health = reminderHealth
+                    if (project == null && health != null && health.needsAttention) {
+                        item(key = "tasks_reminder_health") {
+                            ReminderHealthBanner(
+                                health = health,
+                                nextReminderAt = nextReminderAt,
+                                onReviewClick = { showReminderHealthDialog = true }
+                            )
+                        }
+                    }
+
+                    // Empty state
+                    if (scopeTasks.isEmpty()) {
+                        item(key = "tasks_empty") {
+                            if (project != null) {
+                                EmptyProjectView()
+                            } else {
+                                EmptyTasksView()
+                            }
+                        }
+                    } else {
+                        // Pending Tasks (Reorderable)
+                        items(localPendingTasks, key = { it.id }) { task ->
+                            ReorderableItem(
+                                state = reorderableLazyListState,
+                                key = task.id
+                            ) { isDragging ->
+                                val haptic = LocalHapticFeedback.current
+                                val interactionSource = remember { MutableInteractionSource() }
+
+                                val elevation by animateDpAsState(
+                                    targetValue = if (isDragging) 8.dp else 0.dp,
+                                    animationSpec = tween(120),
+                                    label = "task_elevation"
+                                )
+                                val scale by animateFloatAsState(
+                                    targetValue = if (isDragging) 1.025f else 1f,
+                                    animationSpec = tween(120),
+                                    label = "task_scale"
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                            shadowElevation = elevation.toPx()
+                                            shape = RoundedCornerShape(16.dp)
+                                            clip = false
+                                        }
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(CardWhite)
+                                        .border(
+                                            width = if (isDragging) 1.5.dp else 1.dp,
+                                            color = if (isDragging) AmberAccent.copy(alpha = 0.75f) else CardBorder,
+                                            shape = RoundedCornerShape(16.dp)
+                                        )
+                                        .longPressDraggableHandle(
+                                            interactionSource = interactionSource,
+                                            onDragStarted = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            },
+                                            onDragStopped = {
+                                                onReorderTasks(localPendingTasks)
+                                            }
+                                        )
+                                        .clickable(
+                                            interactionSource = interactionSource,
+                                            indication = null,
+                                            onClick = { onTaskClick(task) }
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                        .testTag("task_card_${task.id}")
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.Top
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = task.title,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = CharcoalPrimary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-
-                                        TaskReminderBadge(task = task, isCompleted = false)
-                                    }
-
-                                    val formattedDue = com.example.util.DateUtils.formatCardDue(task.dueTimestamp, task.dueDate)
-                                    if (!formattedDue.isNullOrBlank() || task.attachments.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        // Checkbox button
+                                        Box(
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clickable(onClick = { onToggleComplete(task) })
+                                                .testTag("task_checkbox_${task.id}"),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            if (!formattedDue.isNullOrBlank()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .border(1.5.dp, CharcoalTertiary, CircleShape)
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.width(4.dp))
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.Top
+                                            ) {
                                                 Text(
-                                                    text = formattedDue,
-                                                    fontSize = 12.sp,
-                                                    color = AmberAccent,
-                                                    fontWeight = FontWeight.Medium
+                                                    text = task.title,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = CharcoalPrimary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
                                                 )
+
+                                                TaskReminderBadge(task = task, isCompleted = false)
                                             }
-                                            TaskAttachmentBadge(task = task, isCompleted = false)
+
+                                            val formattedDue = com.example.util.DateUtils.formatCardDue(task.dueTimestamp, task.dueDate)
+                                            if (!formattedDue.isNullOrBlank() || task.attachments.isNotEmpty()) {
+                                                Spacer(modifier = Modifier.height(3.dp))
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    if (!formattedDue.isNullOrBlank()) {
+                                                        Text(
+                                                            text = formattedDue,
+                                                            fontSize = 12.sp,
+                                                            color = AmberAccent,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                    }
+                                                    TaskAttachmentBadge(task = task, isCompleted = false)
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                }
 
-                // Completed section
-                if (scopeCompleted.isNotEmpty()) {
-                    item(key = "tasks_completed_header") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 16.dp, bottom = 4.dp)
-                                .clickable { isCompletedSectionExpanded = !isCompletedSectionExpanded },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Completed (${scopeCompleted.size})",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = CharcoalSecondary,
-                                letterSpacing = 0.2.sp
-                            )
+                        // Completed section
+                        if (scopeCompleted.isNotEmpty()) {
+                            item(key = "tasks_completed_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 16.dp, bottom = 4.dp)
+                                        .clickable { isCompletedSectionExpanded = !isCompletedSectionExpanded },
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Completed (${scopeCompleted.size})",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = CharcoalSecondary,
+                                        letterSpacing = 0.2.sp
+                                    )
 
-                            Icon(
-                                imageVector = if (isCompletedSectionExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                contentDescription = if (isCompletedSectionExpanded) "Collapse completed" else "Expand completed",
-                                tint = CharcoalSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                                    Icon(
+                                        imageVector = if (isCompletedSectionExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                        contentDescription = if (isCompletedSectionExpanded) "Collapse completed" else "Expand completed",
+                                        tint = CharcoalSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
 
-                    if (isCompletedSectionExpanded) {
-                        items(scopeCompleted, key = { "task_done_${it.id}" }) { task ->
-                            CompletedTaskCard(
-                                task = task,
-                                onClick = { onTaskClick(task) },
-                                onToggleComplete = { onToggleComplete(task) }
-                            )
+                            if (isCompletedSectionExpanded) {
+                                items(scopeCompleted, key = { "task_done_${it.id}" }) { task ->
+                                    CompletedTaskCard(
+                                        task = task,
+                                        onClick = { onTaskClick(task) },
+                                        onToggleComplete = { onToggleComplete(task) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -611,6 +623,7 @@ fun TasksScreen(
 
         // Project-view dialogs (rename / mark complete / delete).
         activeProject?.let { project ->
+            val pendingInProject = tasks.count { !it.isCompleted && it.projectId == project.id }
             if (showRenameProjectDialog) {
                 AlertDialog(
                     onDismissRequest = { showRenameProjectDialog = false },
@@ -650,7 +663,7 @@ fun TasksScreen(
                     title = { Text(text = "Mark \"${project.name}\" complete?", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
                     text = {
                         Text(
-                            text = "${scopePending.size} task(s) in this project are still pending. They will stay unfinished.",
+                            text = "$pendingInProject task(s) in this project are still pending. They will stay unfinished.",
                             fontSize = 14.sp
                         )
                     },
@@ -727,50 +740,6 @@ fun TasksScreen(
                             Text(text = "Keep tasks", color = CharcoalSecondary)
                         }
                     }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProjectChip(
-    project: Project,
-    pendingCount: Int,
-    isCompleted: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (isCompleted) CompletedBg else CardWhite,
-        border = BorderStroke(1.dp, if (isCompleted) DividerColor else CardBorder),
-        modifier = modifier.testTag("project_chip_${project.id}")
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = project.name,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (isCompleted) CompletedMuted else CharcoalPrimary,
-                textDecoration = if (isCompleted) TextDecoration.LineThrough else null,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (!isCompleted) {
-                Text(
-                    text = pendingCount.toString(),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (pendingCount > 0) AmberAccentDark else CharcoalTertiary
                 )
             }
         }

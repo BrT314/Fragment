@@ -36,12 +36,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Attachment
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Repeat
@@ -69,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -83,6 +86,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.Project
 import com.example.data.ReminderOccurrence
 import com.example.data.Task
 import com.example.data.TaskAttachment
@@ -207,9 +211,12 @@ fun TaskEditorSheet(
         reminderEnabled: Boolean,
         occurrences: List<ReminderOccurrence>,
         notes: String?,
-        attachments: List<TaskAttachment>
+        attachments: List<TaskAttachment>,
+        projectId: Long?
     ) -> Unit,
-    onDelete: (Task) -> Unit
+    onDelete: (Task) -> Unit,
+    projects: List<Project> = emptyList(),
+    initialProjectId: Long? = null
 ) {
     if (!isOpen) return
 
@@ -226,8 +233,13 @@ fun TaskEditorSheet(
     var attachments by remember(taskToEdit) {
         mutableStateOf(taskToEdit?.attachments ?: emptyList())
     }
+    // Project this task is filed under; null means the main task list.
+    var projectId by remember(taskToEdit, initialProjectId) {
+        mutableStateOf(taskToEdit?.projectId ?: initialProjectId)
+    }
 
     var showInfoDialog by remember { mutableStateOf(false) }
+    var showProjectPicker by remember { mutableStateOf(false) }
     var showTimeChooser by remember { mutableStateOf(false) }
     var showCustomRepeatSheet by remember { mutableStateOf(false) }
     var showReminderHealthDialog by remember { mutableStateOf(false) }
@@ -328,6 +340,22 @@ fun TaskEditorSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    // Filing the task under a project (or back to the main list):
+                    // shown for new tasks too, right next to the information icon.
+                    IconButton(
+                        onClick = { showProjectPicker = true },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("task_project_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Folder,
+                            contentDescription = "Project",
+                            tint = if (projectId != null) AmberAccent else CharcoalSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
                     if (taskToEdit != null) {
                         IconButton(
                             onClick = { showInfoDialog = true },
@@ -378,7 +406,8 @@ fun TaskEditorSheet(
                                 alarmEnabled,
                                 customOccurrences,
                                 notes,
-                                attachments
+                                attachments,
+                                projectId
                             )
                         },
                         enabled = title.isNotBlank(),
@@ -819,6 +848,54 @@ fun TaskEditorSheet(
     }
 
     // ==========================================
+    // Project picker ("folder" icon next to "i")
+    // ==========================================
+    if (showProjectPicker) {
+        AlertDialog(
+            onDismissRequest = { showProjectPicker = false },
+            containerColor = CardWhite,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = "Project",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CharcoalPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ProjectPickerRow(
+                        label = "No project",
+                        selected = projectId == null,
+                        onClick = {
+                            projectId = null
+                            showProjectPicker = false
+                        },
+                        testTag = "task_project_option_none"
+                    )
+                    projects.forEach { project ->
+                        ProjectPickerRow(
+                            label = project.name,
+                            selected = projectId == project.id,
+                            onClick = {
+                                projectId = project.id
+                                showProjectPicker = false
+                            },
+                            testTag = "task_project_option_${project.id}"
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showProjectPicker = false }) {
+                    Text(text = "Close", color = CharcoalSecondary)
+                }
+            }
+        )
+    }
+
+    // ==========================================
     // Due Date & 24-hour Numerical Time Picker Sheet
     // ==========================================
     TaskReminderTimePickerSheet(
@@ -1176,4 +1253,41 @@ private fun hasFutureReminder(
     val now = System.currentTimeMillis()
     if (dueTimestamp != null && dueTimestamp > now) return true
     return occurrences.any { it.timestamp > now }
+}
+
+/** One selectable row of the task editor's project picker. */
+@Composable
+private fun ProjectPickerRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 10.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = if (selected) AmberAccent else CharcoalPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = "Selected",
+                tint = AmberAccent,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
 }

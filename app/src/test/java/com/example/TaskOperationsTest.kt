@@ -96,7 +96,7 @@ class TaskOperationsTest {
                     isOpen = true,
                     taskToEdit = testTask,
                     onDismiss = {},
-                    onSave = { _, _, _, _, _ -> },
+                    onSave = { _, _, _, _, _, _, _ -> },
                     onDelete = {}
                 )
             }
@@ -126,7 +126,7 @@ class TaskOperationsTest {
                     isOpen = true,
                     taskToEdit = testTask,
                     onDismiss = {},
-                    onSave = { title, due, _, _, notes ->
+                    onSave = { title, due, _, _, notes, _, _ ->
                         savedTitle = title
                         savedDue = due
                         savedNotes = notes
@@ -152,7 +152,7 @@ class TaskOperationsTest {
                     isOpen = true,
                     taskToEdit = null,
                     onDismiss = {},
-                    onSave = { _, _, _, _, _ -> },
+                    onSave = { _, _, _, _, _, _, _ -> },
                     onDelete = {}
                 )
             }
@@ -176,7 +176,7 @@ class TaskOperationsTest {
                     isOpen = true,
                     taskToEdit = null,
                     onDismiss = {},
-                    onSave = { _, _, _, _, _ -> },
+                    onSave = { _, _, _, _, _, _, _ -> },
                     onDelete = {}
                 )
             }
