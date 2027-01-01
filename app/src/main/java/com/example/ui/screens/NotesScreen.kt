@@ -57,12 +57,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,8 +120,10 @@ fun NotesScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var viewMode by remember { mutableStateOf("all") } // "all" | "tags"
-    var selectedTagId by remember { mutableStateOf<Long?>(null) } // null = category list, -1L = untagged, or tag.id
+    // Saveable so leaving the Notes tab and coming back restores the same page:
+    // all notes, the tag folder list or one tag folder (incl. Untagged).
+    var viewMode by rememberSaveable { mutableStateOf("all") } // "all" | "tags"
+    var selectedTagId by rememberSaveable { mutableStateOf<Long?>(null) } // null = category list, -1L = untagged, or tag.id
     var showAboutDialog by remember { mutableStateOf(false) }
 
     // Inline rename of the tag shown in the detail header (long-press its title).
@@ -147,9 +149,10 @@ fun NotesScreen(
         isRenamingTag = false
     }
 
-    // Global search state triggered by long-pressing the "Notes" title
-    var isGlobalSearching by remember { mutableStateOf(false) }
-    var globalSearchQuery by remember { mutableStateOf("") }
+    // Global search state triggered by long-pressing the "Notes" title. Saveable
+    // like the folder selection above so a tab switch does not drop the search.
+    var isGlobalSearching by rememberSaveable { mutableStateOf(false) }
+    var globalSearchQuery by rememberSaveable { mutableStateOf("") }
     val globalSearchFocusRequester = remember { FocusRequester() }
     val haptic = LocalHapticFeedback.current
 
@@ -187,11 +190,11 @@ fun NotesScreen(
 
     // Which tag the notes list is currently filtered by, so a note created from
     // inside a tag folder arrives there already tagged. -1L (Untagged) means no tag.
+    // Kept while the Notes tab is not showing: leaving the tab does not clear the
+    // filter, so returning lands in the same folder and notes created from there
+    // still get the tag.
     LaunchedEffect(selectedTagId) {
         onActiveTagChange(selectedTagId?.takeIf { it != -1L })
-    }
-    DisposableEffect(Unit) {
-        onDispose { onActiveTagChange(null) }
     }
 
     // Back inside the tag browser walks one level up instead of leaving the app:

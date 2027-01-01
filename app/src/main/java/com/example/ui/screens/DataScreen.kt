@@ -614,7 +614,6 @@ private fun ExportArchiveButton(
         modifier = modifier
             .height(52.dp)
             .clip(RoundedCornerShape(26.dp))
-            .background(if (enabled) Color(0xFFF7E3C6) else Color(0xFFF3EDE3))
             .clickable(enabled = enabled, onClick = onClick)
             .testTag("export_zip_button"),
         horizontalArrangement = Arrangement.Center,
